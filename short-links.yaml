@@ -66,6 +66,17 @@ rules:
     rule: Counted clicks are stored somewhere
     check: path(queue|stream|pubsub, compute|deliver, db|warehouse|object|cache)
     fix: Connect the counting worker to a store.
+wrongSettings:
+  - setting: strong
+    area: scale
+    points: 2
+    rule: Redirects use ordinary reads
+    fix: Strong reads cost twice as much on the busiest path, and a link one second old is fine.
+  - setting: prov
+    area: scale
+    points: 2
+    rule: Link storage scales with traffic
+    fix: A viral link can jump traffic a hundredfold. Fixed capacity throttles it; use on-demand.
 reference:
   services:
     u: { service: client, at: [0, 1] }

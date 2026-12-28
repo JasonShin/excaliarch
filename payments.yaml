@@ -72,6 +72,11 @@ rules:
     rule: Files for reconciliation are kept
     check: has(object)
     fix: Store the providers’ daily files in S3 and compare them with the ledger.
+  - area: rely
+    points: 3
+    rule: Idempotency keys are read with strong consistency
+    check: has(kv[strong])
+    fix: A retry a moment after the first attempt can miss its key on an eventually consistent read and charge twice. Turn on strongly consistent reads.
 wrongSettings:
   - setting: rcache
     area: fit
@@ -84,7 +89,7 @@ reference:
     wf: { service: waf, at: [1, 0] }
     gw: { service: apigw, at: [1, 1] }
     p: { service: ecs, at: [2, 1], label: Payment service }
-    k: { service: dynamo, at: [2, 2], label: Idempotency keys }
+    k: { service: dynamo, at: [2, 2], label: Idempotency keys, with: [strong] }
     sm: { service: secrets, at: [2, 0] }
     ps: { service: psp, at: [3, 0] }
     db: { service: rds, at: [3, 1], label: Ledger }

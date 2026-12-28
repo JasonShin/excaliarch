@@ -71,6 +71,12 @@ rules:
     rule: Reading and writing are separate services
     check: count(compute) >= 3
     fix: Timeline loads are 20 times more frequent than posts. Split them so they scale apart.
+wrongSettings:
+  - setting: prov
+    area: scale
+    points: 2
+    rule: Post storage scales with traffic
+    fix: A celebrity post brings a sudden burst. Fixed capacity throttles it; use on-demand.
 reference:
   services:
     u: { service: client, at: [0, 1] }

@@ -113,9 +113,9 @@ A `check` reads the student's drawing as services joined by arrows. Services are
 
 ### Settings
 
-`auth` checks auth tokens · `auto` scales out automatically · `az` replica in another zone · `dlq` failed records kept aside · `fifo` FIFO ordering · `idem` idempotent handlers · `life` lifecycle to cheaper storage · `part` high-cardinality partition key · `priv` block public access · `rate` rate limits callers · `rep` read replicas · `ttl` entries expire.
+`auth` checks auth tokens · `auto` scales out automatically · `az` replica in another zone · `dlq` failed records kept aside · `fifo` FIFO ordering · `idem` idempotent handlers · `life` lifecycle to cheaper storage · `part` high-cardinality partition key · `pool` functions pool database connections · `priv` block public access · `rate` rate limits callers · `rep` read replicas · `ttl` entries expire.
 
-Trade-offs, off unless you turn them on: `cors`, `pub`, `rcache`, `retry`, `sticky`, `wb`.
+Trade-offs, off unless you turn them on: `cors`, `long` (15-minute timeout), `prov` (provisioned capacity), `pub`, `rcache`, `retry`, `sticky`, `strong` (strongly consistent reads), `wb`.
 
 In `reference`, each service starts with every setting it has except the trade-offs. Use `with: [...]` to turn trade-offs on and `without: [...]` to turn settings off.
 
