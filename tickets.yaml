@@ -1,0 +1,118 @@
+name: Ticket sales
+level: Advanced
+minutes: 45
+blurb: Sell 50,000 seats to two million people without selling one twice.
+maxServices: 18
+functional:
+  - Show the seat map
+  - Hold a seat for ten minutes
+  - Pay and issue a ticket
+  - Release seats that were not paid for
+nonFunctional:
+  - 2 million people arrive in the first minute
+  - No seat is ever sold twice
+  - The rest of the site stays up during a sale
+estimates:
+  - question: Arrivals per second in the first minute
+    unit: req/s
+    answer: 33333
+    working: 2M ÷ 60 s
+  - question: Seats sold per second if it sells out in 10 minutes
+    unit: orders/s
+    answer: 83
+    working: 50,000 ÷ 600 s
+  - question: Share of arrivals who can get a seat
+    unit: "%"
+    answer: 2.5
+    working: 50,000 ÷ 2M
+questions:
+  - question: Is a waiting room acceptable?
+    keywords: wait|queue|line|room|fair
+    answer: Yes. People accept a queue if they can see their place in it.
+  - question: What happens when a hold expires?
+    keywords: expir|hold|release|timeout|abandon|ten min
+    answer: The seat goes back on sale within a minute.
+  - question: How exact is the seat map?
+    keywords: map|stale|exact|accura|fresh|available
+    answer: It may be a few seconds old. The hold step is what must be exact.
+  - question: What if payment is slow or fails?
+    keywords: pay|fail|slow|card|refund
+    answer: Keep the hold until the provider answers, then confirm or release. Never charge twice.
+  - question: How many tickets can one person buy?
+    keywords: many ticket|limit|per person|bot|scalp|max
+    answer: Four. Assume bots will try for more.
+rules:
+  - area: scale
+    points: 4
+    rule: The rush waits in a queue before it reaches booking
+    check: path(client, queue|stream, compute) or path(compute, queue, compute, rdb|kv)
+    fix: Take arrivals into SQS and admit people at the rate booking can handle.
+  - area: fit
+    points: 5
+    rule: Seats are kept in a store that can refuse a double sale
+    check: path(client, compute, rdb|kv)
+    fix: Connect the booking service to RDS (transactions) or DynamoDB (conditional writes).
+  - area: rely
+    points: 3
+    rule: Holds expire on their own
+    check: has(kv[ttl]) or has(cache[ttl]) or has(workflow)
+    fix: Turn on TTL for the holds in Redis or DynamoDB, or time them with Step Functions.
+  - area: fit
+    points: 3
+    rule: Payment goes to an outside provider
+    check: path(compute, psp)
+    fix: Connect the payment step → Payment provider. Don’t handle card data yourself.
+  - area: rely
+    points: 3
+    rule: Payment steps are safe to retry
+    check: path(compute[idem], psp)
+    fix: Mark the service that calls the provider as idempotent, so a retry never charges twice.
+  - area: scale
+    points: 3
+    rule: The seat map is served from a cache or CDN
+    check: has(cdn) or path(client, compute, cache)
+    fix: Everyone loads the map. Serve it from CloudFront or Redis.
+  - area: secure
+    points: 2
+    rule: Bots are filtered at the edge
+    check: has(waf)
+    fix: Add WAF in front of your entry point.
+wrongSettings:
+  - setting: wb
+    area: rely
+    points: 3
+    rule: Seat holds are saved before confirming
+    fix: With write-behind, a cache restart loses sales you already confirmed.
+reference:
+  services:
+    u: { service: client, at: [0, 1] }
+    cdn: { service: cloudfront, at: [1, 0], label: Site and map }
+    wf: { service: waf, at: [1, 1] }
+    gw: { service: apigw, at: [2, 1] }
+    ad: { service: lambda, at: [3, 1], label: Waiting room }
+    q: { service: sqs, at: [4, 1], label: Admitted buyers }
+    b: { service: ecs, at: [5, 1], label: Booking service }
+    db: { service: rds, at: [6, 0], label: Seats and orders }
+    c: { service: redis, at: [5, 0], label: Holds }
+    sf: { service: stepfn, at: [5, 2], label: Checkout flow }
+    p: { service: psp, at: [4, 2] }
+    t: { service: lambda, at: [6, 2], label: Ticket issuer }
+    au: { service: cognito, at: [2, 0] }
+    cw: { service: cloudwatch, at: [4, 0] }
+  arrows:
+    - u > cdn: page, map
+    - cdn > gw: map refresh
+    - u > wf: buy
+    - wf > gw: clean traffic
+    - gw > ad: join
+    - ad > q: enqueue
+    - q > b: steady rate
+    - b > c: hold seat
+    - b > db: conditional write
+    - b > sf: start checkout
+    - sf > p: charge once
+    - sf > t: paid
+    - t > db: mark sold
+    - gw > au: check token
+    - b > cw: sales rate
+  guided: [u, wf, gw, b, db]

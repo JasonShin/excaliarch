@@ -1,0 +1,110 @@
+name: Social feed
+level: Intermediate
+minutes: 40
+blurb: People post, followers see it in their home timeline within seconds.
+maxServices: 18
+functional:
+  - Publish a post with text and images
+  - Load a home timeline of people you follow
+  - Search public posts
+nonFunctional:
+  - 200 million daily users, half a post and ten timeline loads each
+  - Timeline loads under 200 ms
+  - An average author has 200 followers. A few have 50 million
+estimates:
+  - question: Posts per second, on average
+    unit: posts/s
+    answer: 1157
+    working: 100M posts ÷ 86,400 s
+  - question: Timeline loads per second, on average
+    unit: req/s
+    answer: 23148
+    working: 2B loads ÷ 86,400 s
+  - question: Timeline inserts per second if every post is copied to followers
+    unit: writes/s
+    answer: 231481
+    working: 1,157 × 200 followers
+questions:
+  - question: How fresh must the feed be?
+    keywords: fresh|delay|real.?time|second|lag|consisten|eventual
+    answer: Within about five seconds for most people. Authors must see their own post at once.
+  - question: What about authors with millions of followers?
+    keywords: celebrit|million|influenc|famous|hot|big account|fan
+    answer: They exist. Copying every post to 50 million timelines is too slow, so expect to merge those posts at read time.
+  - question: How is the feed ordered?
+    keywords: order|rank|sort|chronolog|algorithm
+    answer: Newest first. Ranking is out of scope.
+  - question: How long is a timeline?
+    keywords: how long|length|many posts|page|scroll|size
+    answer: Keep the latest 800 entries ready. Older pages can be slower.
+  - question: Is video in scope?
+    keywords: video|media|image|photo
+    answer: Images only, up to 5 MB each.
+rules:
+  - area: fit
+    points: 4
+    rule: Posts are written to a durable database
+    check: path(client, compute, db)
+    fix: Connect users → an entry point → a post service → DynamoDB or RDS.
+  - area: scale
+    points: 4
+    rule: Fan-out to followers happens in the background
+    check: path(compute, queue|stream|pubsub, compute)
+    fix: Publish a “post created” event to Kinesis, SNS or SQS and let workers copy it to follower timelines.
+  - area: scale
+    points: 4
+    rule: Timelines are prebuilt in a cache
+    check: path(queue|stream|pubsub, compute, cache|kv) and path(client, compute, cache)
+    fix: Have fan-out workers write post ids into Redis, and have the timeline service read from it.
+  - area: fit
+    points: 3
+    rule: Images live in object storage behind a CDN
+    check: path(cdn, object)
+    fix: Store images in S3 and connect CloudFront → S3, so images never pass through your services.
+  - area: fit
+    points: 3
+    rule: Search has its own index, filled from events
+    check: path(queue|stream|pubsub|db, search) and path(client, compute, search)
+    fix: Feed OpenSearch from the post events, and let a service query it.
+  - area: scale
+    points: 2
+    rule: Reading and writing are separate services
+    check: count(compute) >= 3
+    fix: Timeline loads are 20 times more frequent than posts. Split them so they scale apart.
+reference:
+  services:
+    u: { service: client, at: [0, 1] }
+    cdn: { service: cloudfront, at: [1, 0] }
+    s3: { service: s3, at: [2, 0], label: Images }
+    gw: { service: apigw, at: [1, 1] }
+    p: { service: ecs, at: [2, 1], label: Post service }
+    t: { service: ecs, at: [2, 2], label: Timeline service }
+    db: { service: dynamo, at: [3, 0], label: Posts }
+    k: { service: kinesis, at: [3, 1], label: Post created }
+    f: { service: lambda, at: [4, 1], label: Fan-out workers }
+    c: { service: redis, at: [4, 2], label: Timelines }
+    ix: { service: lambda, at: [4, 3], label: Indexer }
+    os: { service: opensearch, at: [3, 3] }
+    se: { service: lambda, at: [2, 3], label: Search service }
+    au: { service: cognito, at: [0, 2] }
+    cw: { service: cloudwatch, at: [5, 1] }
+  arrows:
+    - u > cdn: images
+    - cdn > s3: origin
+    - u > gw: API calls
+    - gw > p: post
+    - gw > t: load feed
+    - gw > se: search
+    - gw > au: check token
+    - p > db: save post
+    - p > s3: upload
+    - p > k: event
+    - k > f: batch
+    - k > ix: batch
+    - f > c: push post id
+    - t > c: read ids
+    - t > p: post details
+    - ix > os: index
+    - se > os: query
+    - f > cw: lag metric
+  guided: [u, gw, p, db]

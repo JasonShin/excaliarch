@@ -1,0 +1,118 @@
+name: Video streaming
+level: Advanced
+minutes: 45
+blurb: Accept large uploads, convert them, and stream them smoothly worldwide.
+maxServices: 18
+functional:
+  - Upload videos up to 10 GB
+  - Convert each video to several qualities
+  - Play a video on any connection
+  - Show title, status and view count
+nonFunctional:
+  - 500 hours uploaded every minute
+  - 1 million people watching at once at 5 Mbps
+  - A failed conversion is retried without a new upload
+estimates:
+  - question: New source video a day at 2 GB an hour
+    unit: TB
+    answer: 1440
+    working: 500 h × 1,440 min × 2 GB
+  - question: Bandwidth to viewers
+    unit: Tbps
+    answer: 5
+    working: 1M × 5 Mbps
+  - question: Hours of video uploaded a day
+    unit: hours
+    answer: 720000
+    working: 500 × 1,440
+questions:
+  - question: How soon must a video be ready?
+    keywords: soon|ready|how long|fast|delay|process
+    answer: A ten-minute video should be watchable within ten minutes.
+  - question: Is live streaming in scope?
+    keywords: live|broadcast
+    answer: No. Uploaded videos only.
+  - question: Can uploads resume?
+    keywords: resum|upload|interrupt|large|chunk|multipart
+    answer: Yes. Uploads must survive a dropped connection.
+  - question: Do old videos stay available?
+    keywords: old|archive|keep|retention|storage|cost
+    answer: Yes, but most views land in the first month. Storage cost matters.
+  - question: Are videos private?
+    keywords: private|drm|access|permission|public
+    answer: Some are. Links to those must expire.
+rules:
+  - area: fit
+    points: 4
+    rule: Uploads go straight to object storage
+    check: direct(client, object)
+    fix: Draw users → S3 for the upload. A 10 GB file should use a signed URL, not pass through your servers.
+  - area: fit
+    points: 4
+    rule: New uploads trigger conversion
+    check: path(object, transcode|compute)
+    fix: Have S3 raise an event that reaches a queue or worker, then MediaConvert.
+  - area: rely
+    points: 4
+    rule: Conversion jobs wait in a queue
+    check: path(queue|stream, transcode|compute) and has(transcode|compute)
+    fix: Put SQS between the upload event and conversion, so spikes wait and failures retry.
+  - area: fit
+    points: 3
+    rule: Converted files go back to object storage
+    check: path(transcode|compute, object)
+    fix: Connect MediaConvert → S3 for the finished segments.
+  - area: scale
+    points: 4
+    rule: Viewers stream from a CDN
+    check: path(client, cdn, object)
+    fix: 5 Tbps cannot come from your origin. Connect users → CloudFront → S3.
+  - area: fit
+    points: 2
+    rule: Titles and status live in a database
+    check: path(client, compute, db)
+    fix: Add an API that reads and writes video details in a database.
+  - area: scale
+    points: 2
+    rule: Storage moves to cheaper tiers with age
+    check: has(object[life])
+    fix: Select S3 and turn on lifecycle rules.
+wrongSettings:
+  - setting: fifo
+    area: scale
+    points: 2
+    rule: Transcode jobs aren’t forced into order
+    fix: Jobs don’t depend on each other, and FIFO caps throughput.
+reference:
+  services:
+    u: { service: client, at: [0, 1] }
+    cdn: { service: cloudfront, at: [1, 0] }
+    out: { service: s3, at: [2, 0], label: Finished segments }
+    up: { service: s3, at: [1, 2], label: Source uploads }
+    q: { service: sqs, at: [2, 2], label: Convert jobs, without: [fifo] }
+    w: { service: lambda, at: [3, 2], label: Job starter }
+    mc: { service: mediaconvert, at: [4, 1] }
+    gw: { service: apigw, at: [1, 1] }
+    api: { service: ecs, at: [2, 1], label: Video API }
+    db: { service: dynamo, at: [3, 1], label: Video details }
+    e: { service: eventbridge, at: [5, 1], label: Job finished }
+    st: { service: lambda, at: [5, 2], label: Status updater }
+    au: { service: cognito, at: [3, 0] }
+    cw: { service: cloudwatch, at: [4, 2] }
+  arrows:
+    - u > cdn: play
+    - cdn > out: origin
+    - u > up: signed upload
+    - up > q: object created
+    - q > w: job
+    - w > mc: start
+    - mc > out: segments
+    - mc > e: done
+    - e > st: event
+    - st > db: mark ready
+    - u > gw: API calls
+    - gw > api: route
+    - api > db: read, write
+    - api > au: check token
+    - w > cw: failures
+  guided: [u, gw, api, db]

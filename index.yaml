@@ -1,0 +1,10 @@
+# The order challenges appear on the path, easiest first.
+order:
+  - short-links
+  - social-feed
+  - chat
+  - video
+  - tickets
+  - clickstream
+  - payments
+  - rate-limiter

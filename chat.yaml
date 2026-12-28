@@ -1,0 +1,108 @@
+name: Group chat
+level: Intermediate
+minutes: 40
+blurb: Deliver messages in order to people who are online, and to those who are not.
+maxServices: 17
+functional:
+  - Send messages one to one and in groups of up to 500
+  - Deliver instantly to people online
+  - Notify people who are offline
+  - Load older messages
+nonFunctional:
+  - 50 million daily users sending 40 messages each
+  - 10 million connections open at once
+  - A message is never lost once it shows as sent
+estimates:
+  - question: Messages per second, on average
+    unit: msgs/s
+    answer: 23148
+    working: 2B ÷ 86,400 s
+  - question: Servers to hold the connections at 100,000 each
+    unit: servers
+    answer: 100
+    working: 10M ÷ 100,000
+  - question: New message data a day at 200 bytes each
+    unit: GB
+    answer: 400
+    working: 2B × 200 B
+questions:
+  - question: Does order matter?
+    keywords: order|sequence|sort
+    answer: Within one conversation, yes. Across conversations, no.
+  - question: How long are messages kept?
+    keywords: keep|kept|retention|histor|how long|delet
+    answer: Forever, but nearly all reads are for the last week.
+  - question: Do we need end-to-end encryption?
+    keywords: encrypt|e2e|secur|privacy
+    answer: Out of scope. Encrypt in transit and at rest.
+  - question: Can someone use two devices?
+    keywords: device|multi|desktop|phone
+    answer: Yes. Every open device receives each message.
+  - question: Do we show who is online?
+    keywords: online|presence|typing|status|last seen
+    answer: Yes, and it may be up to 30 seconds out of date.
+rules:
+  - area: fit
+    points: 4
+    rule: Clients hold an open connection for push
+    check: path(client, ws)
+    fix: Polling cannot deliver instantly at this scale. Connect users → WebSocket Gateway.
+  - area: fit
+    points: 4
+    rule: Messages are saved to a store that scales writes
+    check: path(client, ws|edge, compute, kv)
+    fix: 23,000 writes a second need partitioning. Save to DynamoDB, keyed by conversation.
+  - area: rely
+    points: 4
+    rule: Delivery runs through a queue or stream
+    check: path(compute, queue|stream|pubsub, compute)
+    fix: Once the message is saved, hand delivery to SQS or Kinesis so a slow recipient never blocks the sender.
+  - area: fit
+    points: 3
+    rule: Delivery workers reach people who are online
+    check: path(queue|stream|pubsub, compute, ws)
+    fix: Connect the delivery worker back to the WebSocket Gateway.
+  - area: fit
+    points: 3
+    rule: Offline people get a push notification
+    check: path(compute, push)
+    fix: Connect a worker → Push service.
+  - area: scale
+    points: 3
+    rule: Something records which server holds each user
+    check: path(compute, cache) or count(kv) > 1
+    fix: Keep a user → connection map in Redis, or in its own DynamoDB table with a TTL.
+reference:
+  services:
+    u: { service: client, at: [0, 1] }
+    ws: { service: ws, at: [1, 1] }
+    m: { service: ecs, at: [2, 1], label: Message service }
+    db: { service: dynamo, at: [3, 0], label: Messages }
+    k: { service: kinesis, at: [3, 1], label: By conversation }
+    d: { service: ecs, at: [2, 2], label: Delivery workers }
+    c: { service: redis, at: [1, 2], label: Connections and presence }
+    q: { service: sqs, at: [3, 3], label: Offline }
+    n: { service: lambda, at: [4, 3], label: Notifier }
+    p: { service: push, at: [5, 3] }
+    h: { service: apigw, at: [1, 0], label: History API }
+    hs: { service: lambda, at: [2, 0], label: History service }
+    au: { service: cognito, at: [0, 2] }
+    cw: { service: cloudwatch, at: [2, 3] }
+  arrows:
+    - u > ws: open socket
+    - ws > m: send
+    - m > db: save
+    - m > k: event
+    - k > d: in order
+    - d > c: find socket
+    - ws > c: heartbeat
+    - d > ws: push
+    - d > q: not online
+    - q > n: job
+    - n > p: notify
+    - u > h: older messages
+    - h > hs: route
+    - hs > db: page
+    - ws > au: check token
+    - d > cw: lag metric
+  guided: [u, ws, m, db]

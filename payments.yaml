@@ -1,0 +1,114 @@
+name: Payment processing
+level: Advanced
+minutes: 45
+blurb: Charge cards through outside providers and keep books that always balance.
+maxServices: 17
+functional:
+  - Take a payment through one of several providers
+  - Record it in a ledger
+  - Tell merchants the result by webhook
+  - Reconcile with providers daily
+nonFunctional:
+  - 5 million payments a day
+  - Never charge a customer twice
+  - Merchant webhooks are retried for 24 hours
+estimates:
+  - question: Payments per second, on average
+    unit: payments/s
+    answer: 58
+    working: 5M ÷ 86,400 s
+  - question: Webhooks per second at 4 for each payment
+    unit: calls/s
+    answer: 231
+    working: 58 × 4
+  - question: Ledger rows a year at 2 for each payment
+    unit: billion rows
+    answer: 3.65
+    working: 5M × 2 × 365
+questions:
+  - question: What if a provider times out?
+    keywords: timeout|time out|slow|fail|down|provider
+    answer: You don’t know if the charge went through. Retry with the same idempotency key, or ask the provider for its status.
+  - question: Do we store card numbers?
+    keywords: card|pci|token|number|sensitive|store
+    answer: No. Providers give us tokens.
+  - question: Must the ledger be exact?
+    keywords: ledger|exact|consisten|balance|accura
+    answer: Yes. Strongly consistent, append-only, and every entry has a matching one.
+  - question: Do webhooks need ordering?
+    keywords: webhook|order|merchant|retry|notify
+    answer: No, but each needs an id so merchants can ignore repeats.
+  - question: How are providers chosen?
+    keywords: choose|chosen|how are|route|which|multiple|gateway|fallback
+    answer: By merchant setting, with a fallback when one is failing.
+rules:
+  - area: fit
+    points: 4
+    rule: A payment service calls an outside provider
+    check: path(client, compute, psp)
+    fix: Connect users → entry point → payment service → Payment provider.
+  - area: rely
+    points: 5
+    rule: Payment handling is safe to retry
+    check: path(compute[idem], psp)
+    fix: Mark the service that calls the provider as idempotent. A timeout must never cause a second charge.
+  - area: fit
+    points: 4
+    rule: The ledger is in a relational database
+    check: path(compute, rdb)
+    fix: Balanced entries need transactions. Use RDS / Aurora.
+  - area: rely
+    points: 4
+    rule: Webhooks go out through a queue
+    check: path(compute|rdb, queue|stream|pubsub, compute, third|client)
+    fix: Queue each webhook and let a worker call the merchant (Third-party API), so retries don’t slow payments.
+  - area: secure
+    points: 3
+    rule: Provider keys are in a secrets store
+    check: has(secrets)
+    fix: Add Secrets Manager and connect the payment service to it.
+  - area: fit
+    points: 2
+    rule: Files for reconciliation are kept
+    check: has(object)
+    fix: Store the providers’ daily files in S3 and compare them with the ledger.
+wrongSettings:
+  - setting: rcache
+    area: fit
+    points: 3
+    rule: Payment responses are never cached
+    fix: A cached response can report a charge that never happened, or hide one that did.
+reference:
+  services:
+    u: { service: client, at: [0, 1], label: Checkout }
+    wf: { service: waf, at: [1, 0] }
+    gw: { service: apigw, at: [1, 1] }
+    p: { service: ecs, at: [2, 1], label: Payment service }
+    k: { service: dynamo, at: [2, 2], label: Idempotency keys }
+    sm: { service: secrets, at: [2, 0] }
+    ps: { service: psp, at: [3, 0] }
+    db: { service: rds, at: [3, 1], label: Ledger }
+    q: { service: sqs, at: [3, 2], label: Webhook jobs }
+    w: { service: lambda, at: [4, 2], label: Webhook sender }
+    m: { service: thirdparty, at: [5, 2], label: Merchant }
+    s3: { service: s3, at: [5, 0], label: Provider files }
+    r: { service: lambda, at: [4, 1], label: Reconciler }
+    au: { service: cognito, at: [0, 2] }
+    cw: { service: cloudwatch, at: [5, 1] }
+  arrows:
+    - u > wf: pay
+    - wf > gw: clean traffic
+    - gw > p: route
+    - gw > au: check token
+    - p > k: claim key
+    - p > sm: read keys
+    - p > ps: charge
+    - p > db: ledger entry
+    - p > q: result
+    - q > w: job
+    - w > m: signed webhook
+    - ps > s3: daily file
+    - r > s3: read
+    - r > db: compare
+    - r > cw: mismatches
+  guided: [u, wf, gw, p, db]

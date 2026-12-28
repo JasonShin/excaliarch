@@ -1,0 +1,93 @@
+name: URL shortener
+level: Beginner
+minutes: 25
+blurb: Turn long links into short codes and redirect people fast.
+maxServices: 12
+functional:
+  - Create a short code for a long URL
+  - Redirect a short code to its URL
+  - Count clicks per link
+nonFunctional:
+  - 100 million new links a month
+  - 100 redirects for every link created
+  - Redirects under 100 ms, and they keep working if counting breaks
+estimates:
+  - question: New links per second, on average
+    unit: links/s
+    answer: 38.6
+    working: 100M ÷ 2.6M seconds in a month
+  - question: Redirects per second, on average
+    unit: req/s
+    answer: 3860
+    working: 100 × the write rate
+  - question: Storage after 5 years at 500 bytes a link
+    unit: TB
+    answer: 3
+    working: 100M × 60 months × 500 B
+questions:
+  - question: How long do links live?
+    keywords: expir|live|long do|ttl|delet|retention
+    answer: Five years by default. A creator can set a shorter expiry.
+  - question: Do click counts need to be exact?
+    keywords: count|click|analytic|exact|accura|stat
+    answer: No. Being a few minutes behind and slightly off is fine.
+  - question: Can users pick their own code?
+    keywords: custom|alias|vanity|own code|choose
+    answer: Yes, if it is free. Two people must never get the same code.
+  - question: Can a link be edited?
+    keywords: edit|chang|updat|mutable
+    answer: No. The target never changes, so caching is safe.
+  - question: Where are the users?
+    keywords: where|region|global|countr|geo
+    answer: Worldwide, but one home region for writes is fine.
+rules:
+  - area: fit
+    points: 4
+    rule: A service writes links to a durable database
+    check: path(client, compute, db)
+    fix: Connect users → an entry point → compute → DynamoDB or RDS.
+  - area: scale
+    points: 4
+    rule: Redirects are served from a cache or CDN
+    check: path(client, compute, cache) or path(client, cdn, compute|edge)
+    fix: Reads outnumber writes 100 to 1. Put Redis beside the redirect service, or a CDN in front of it.
+  - area: scale
+    points: 2
+    rule: Links sit in a store that fits key lookups
+    check: has(kv[part]) or has(rdb[rep])
+    fix: Every redirect is one lookup by code. Use DynamoDB with a well-spread key, or RDS with read replicas.
+  - area: rely
+    points: 4
+    rule: Clicks are counted off the redirect path
+    check: path(compute, queue|stream|pubsub, compute|deliver)
+    fix: Send click events to SQS or Kinesis and let a worker count them, so counting can fail without breaking redirects.
+  - area: fit
+    points: 2
+    rule: Counted clicks are stored somewhere
+    check: path(queue|stream|pubsub, compute|deliver, db|warehouse|object|cache)
+    fix: Connect the counting worker to a store.
+reference:
+  services:
+    u: { service: client, at: [0, 1] }
+    cdn: { service: cloudfront, at: [1, 1] }
+    api: { service: apigw, at: [2, 1] }
+    app: { service: lambda, at: [3, 1], label: Link service }
+    db: { service: dynamo, at: [4, 0], label: Links by code }
+    c: { service: redis, at: [4, 1], label: Hot links }
+    q: { service: kinesis, at: [3, 2], label: Clicks }
+    w: { service: lambda, at: [4, 2], label: Click counter }
+    cd: { service: dynamo, at: [5, 2], label: Counts }
+    au: { service: cognito, at: [2, 0] }
+    cw: { service: cloudwatch, at: [5, 1] }
+  arrows:
+    - u > cdn: open link
+    - cdn > api: cache miss
+    - api > app: route
+    - app > db: read, write
+    - app > c: read first
+    - app > q: click event
+    - q > w: batch
+    - w > cd: add counts
+    - api > au: check token
+    - w > cw: metrics
+  guided: [u, cdn, api, app, db]

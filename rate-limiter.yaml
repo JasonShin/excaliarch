@@ -1,0 +1,95 @@
+name: Rate limiter
+level: Beginner
+minutes: 25
+blurb: Stop any one caller from overwhelming an API, on every server at once.
+maxServices: 11
+functional:
+  - Limit each API key to a number of requests a minute
+  - Answer 429 when over the limit
+  - Change limits without a deploy
+nonFunctional:
+  - 500,000 requests a second at peak
+  - 10 million active keys
+  - Adds under 5 ms, and the API stays up if the limiter fails
+estimates:
+  - question: Memory for all counters at 100 bytes each
+    unit: GB
+    answer: 1
+    working: 10M × 100 B
+  - question: Redis shards at 100,000 operations a second each
+    unit: shards
+    answer: 5
+    working: 500,000 ÷ 100,000
+  - question: Requests a minute at peak
+    unit: million
+    answer: 30
+    working: 500,000 × 60
+questions:
+  - question: What if the limiter is down?
+    keywords: down|fail|unavailable|open|closed|break
+    answer: Let requests through and raise an alarm. A short gap is better than an outage.
+  - question: Must limits be exact?
+    keywords: exact|accura|precise|strict
+    answer: No. Being 5% over is fine.
+  - question: Are bursts allowed?
+    keywords: burst|spike|bucket|window|algorithm
+    answer: Yes, short ones. A token bucket or sliding window both work.
+  - question: How often do limits change?
+    keywords: change|config|update|how often|deploy
+    answer: A few times a day. They should apply within a minute.
+  - question: Limit by what?
+    keywords: by what|key|ip|user|per
+    answer: By API key. Traffic without a key is limited by IP address.
+rules:
+  - area: fit
+    points: 5
+    rule: Counters are shared in a fast store
+    check: path(client, edge|compute, cache)
+    fix: Counters kept on each server disagree. Connect the limiter → Redis.
+  - area: fit
+    points: 4
+    rule: Limited traffic then reaches the API
+    check: path(client, edge, compute) and count(compute) >= 2
+    fix: Show the limiter and the API it protects as separate compute, joined by an arrow.
+  - area: scale
+    points: 3
+    rule: Counters expire
+    check: has(cache[ttl])
+    fix: Select Redis and turn on TTL, so idle keys free their memory.
+  - area: fit
+    points: 3
+    rule: Limits are stored outside the code
+    check: path(compute, db|object)
+    fix: Keep limits in DynamoDB or RDS and have the limiter read them.
+  - area: rely
+    points: 2
+    rule: The limiter raises alarms
+    check: path(compute, obs)
+    fix: You let traffic through when it fails, so someone must know. Connect it to CloudWatch.
+wrongSettings:
+  - setting: rcache
+    area: fit
+    points: 3
+    rule: Every request reaches the limiter
+    fix: Cached responses skip the counter, so callers get past the limit.
+reference:
+  services:
+    u: { service: client, at: [0, 1], label: API callers }
+    wf: { service: waf, at: [1, 0] }
+    lb: { service: alb, at: [1, 1] }
+    l: { service: ecs, at: [2, 1], label: Limiter }
+    c: { service: redis, at: [3, 0], label: Counters }
+    cf: { service: dynamo, at: [3, 2], label: Limits by key }
+    a: { service: ecs, at: [3, 1], label: Protected API }
+    au: { service: cognito, at: [1, 2] }
+    cw: { service: cloudwatch, at: [2, 2] }
+  arrows:
+    - u > wf: request
+    - wf > lb: clean traffic
+    - lb > l: route
+    - lb > au: check key
+    - l > c: add and check
+    - l > cf: refresh limits
+    - l > a: allowed
+    - l > cw: blocked, errors
+  guided: [u, wf, lb, a]

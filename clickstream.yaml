@@ -1,0 +1,104 @@
+name: Clickstream analytics
+level: Intermediate
+minutes: 35
+blurb: Collect a billion events a day for live dashboards and later analysis.
+maxServices: 15
+functional:
+  - Collect events from web and mobile
+  - Show live counts, under a minute old
+  - Let analysts query two years of history
+  - Replay events after a bug
+nonFunctional:
+  - 1 billion events a day at 1 KB each
+  - Peaks at five times the average
+  - Losing events is not acceptable once they are accepted
+estimates:
+  - question: Events per second at peak
+    unit: events/s
+    answer: 57870
+    working: 11,574 average × 5
+  - question: Kinesis shards at peak (1,000 records/s each)
+    unit: shards
+    answer: 58
+    working: 57,870 ÷ 1,000, rounded up
+  - question: Raw data a day
+    unit: TB
+    answer: 1
+    working: 1B × 1 KB
+questions:
+  - question: Are duplicates acceptable?
+    keywords: duplic|exactly|once|twice|dedup
+    answer: In the live view, yes. History should be cleaned by event id.
+  - question: How far back must replay go?
+    keywords: replay|reprocess|bug|back
+    answer: Seven days quickly. Anything older can come from raw files.
+  - question: Who uses the history?
+    keywords: who|analyst|quer|sql|history
+    answer: About 50 analysts writing SQL. Answers in under a minute are fine.
+  - question: Does order matter?
+    keywords: order|sequence
+    answer: Only within one user session.
+  - question: Is there personal data?
+    keywords: personal|pii|gdpr|privacy|delete
+    answer: Yes. We must be able to delete one person’s events.
+rules:
+  - area: fit
+    points: 5
+    rule: Events land in a replayable stream
+    check: path(client, stream)
+    fix: Send events through an entry point into Kinesis or MSK. SQS deletes messages once read, so it can’t replay.
+  - area: scale
+    points: 3
+    rule: The stream’s partition key is spread evenly
+    check: has(stream[part])
+    fix: Select the stream and turn on an evenly spread key, such as session id.
+  - area: rely
+    points: 4
+    rule: Raw events are archived in object storage
+    check: path(stream, object)
+    fix: Connect the stream → Firehose → S3 so anything can be rebuilt.
+  - area: fit
+    points: 4
+    rule: A live path updates fast counters
+    check: path(stream, compute, cache|kv|search)
+    fix: Have a consumer total events into Redis or DynamoDB for the dashboard.
+  - area: fit
+    points: 4
+    rule: Analysts query history in a warehouse
+    check: path(object|deliver, warehouse) or path(warehouse, object)
+    fix: Connect S3 to Athena or Redshift.
+  - area: scale
+    points: 2
+    rule: Old raw data moves to cheaper storage
+    check: has(object[life])
+    fix: Select S3 and turn on lifecycle rules.
+reference:
+  services:
+    u: { service: client, at: [0, 1] }
+    gw: { service: apigw, at: [1, 1], label: Collector }
+    co: { service: lambda, at: [2, 1], label: Validate }
+    k: { service: kinesis, at: [3, 1], label: Events }
+    f: { service: firehose, at: [4, 2] }
+    s3: { service: s3, at: [5, 2], label: Raw events }
+    at: { service: athena, at: [6, 2], label: Analyst SQL }
+    ag: { service: lambda, at: [4, 1], label: Aggregator }
+    c: { service: redis, at: [5, 1], label: Live counts }
+    d: { service: ecs, at: [3, 2], label: Dashboard API }
+    g2: { service: apigw, at: [1, 2], label: Dashboard gateway }
+    au: { service: cognito, at: [2, 3] }
+    cw: { service: cloudwatch, at: [4, 0] }
+  arrows:
+    - u > gw: events
+    - gw > co: batch
+    - co > k: put records
+    - k > f: all events
+    - f > s3: files
+    - s3 > at: query
+    - k > ag: windows
+    - ag > c: add counts
+    - u > g2: dashboard
+    - g2 > d: route
+    - d > c: read
+    - g2 > au: check token
+    - ag > cw: stream lag
+  guided: [u, gw, co]
