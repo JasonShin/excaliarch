@@ -1,3 +1,5 @@
+<p align="center"><a href="https://www.excaliarch.com"><img src="banner.svg" alt="Excaliarch" width="400"></a></p>
+
 # Excaliarch challenges
 
 The system design challenges played on [excaliarch.com](https://www.excaliarch.com). Each challenge is one YAML file: the brief a student reads, the questions they can ask, and how their whiteboard design is scored. People and AI tools can read and write them without touching app code.

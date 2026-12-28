@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 140" width="540" height="140" role="img" aria-label="Excaliarch">
+  <style>
+    @font-face{font-family:B;font-weight:700;src:url(data:font/woff2;base64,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) format('woff2')}
+    .i{fill:#1e1e1e}text{font:700 72px B,system-ui,sans-serif;letter-spacing:-0.01em}
+    @media (prefers-color-scheme:dark){.i{fill:#ededea}}
+  </style>
+  <clipPath id="d"><circle cx="70" cy="70" r="35"/></clipPath>
+  <g class="i" clip-path="url(#d)">
+    <rect x="30" y="30" width="80" height="40"/>
+    <rect x="30" y="76.25" width="80" height="6"/>
+    <rect x="30" y="87.5" width="80" height="6"/>
+    <rect x="30" y="98.75" width="80" height="6"/>
+  </g>
+  <text class="i" x="138" y="96">Excaliarch</text>
+</svg>
