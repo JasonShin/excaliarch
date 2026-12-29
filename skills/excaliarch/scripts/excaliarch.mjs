@@ -464,6 +464,8 @@ function toDrawingFile(els) {
   return JSON.stringify({ type: "excaliarch", version: 1, elements: els }, null, 2);
 }
 var MAX_ELEMENTS = 5e3;
+var MAX_FILE_BYTES = 8 * 1024 * 1024;
+var tooBig = `too big: the most is ${MAX_FILE_BYTES / 1024 / 1024} MB`;
 var num = (v) => typeof v === "number" && Number.isFinite(v);
 var str = (v) => typeof v === "string";
 var COMMON = ["id", "t", "x", "y", "color", "g"];
@@ -543,6 +545,7 @@ function problems(e, ids) {
   return out2;
 }
 function checkDrawingFile(text) {
+  if (text.length > MAX_FILE_BYTES) return { errors: [tooBig] };
   let data;
   try {
     data = JSON.parse(text);
@@ -584,9 +587,18 @@ async function fromDrawingLink(hash) {
   try {
     const bin = atob(hash.slice(LINK.length).replace(/-/g, "+").replace(/_/g, "/"));
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    const text = await new Response(
-      new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))
-    ).text();
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    const parts = [];
+    let size = 0;
+    for (let r = await reader.read(); !r.done; r = await reader.read()) {
+      size += r.value.length;
+      if (size > MAX_FILE_BYTES) {
+        await reader.cancel();
+        return { errors: [`the drawing in this link is ${tooBig}`] };
+      }
+      parts.push(r.value);
+    }
+    const text = await new Blob(parts).text();
     return checkDrawingFile(text);
   } catch {
     return { errors: ["the link is damaged: copy the whole link"] };
@@ -731,10 +743,14 @@ async function pull(from) {
   }
   const packed = await fromDrawingLink(url.hash);
   if (packed) return packed;
+  const host = (h) => h.replace(/^www\./, "");
+  const site = new URL(SITE);
+  if (host(url.hostname) !== host(site.hostname) || url.protocol !== site.protocol)
+    return { errors: [`${from}: pull only reads links from ${site.origin}`] };
   const id = url.pathname.match(/^\/(?:o|s|embed)\/([\w-]{12})$/)?.[1];
   if (!id) return { errors: [`${from} isn\u2019t an Excaliarch link: expected /o/\u2026, /s/\u2026, /embed/\u2026 or #file=\u2026`] };
   try {
-    const res = await fetch(`${url.origin}/api/shares/${id}`);
+    const res = await fetch(`${SITE}/api/shares/${id}`);
     if (res.status === 404) return { errors: ["no drawing has that link: check it was copied whole"] };
     if (!res.ok) return { errors: [`${url.origin} answered ${res.status}`] };
     const { els } = await res.json();
