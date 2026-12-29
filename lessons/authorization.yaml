@@ -1,0 +1,107 @@
+title: 'Authorization: access control and permissions'
+summary: Decide what each user may see and do, and check it on the server every time.
+minutes: 7
+level: Intermediate
+challenge: social-feed
+
+learn:
+  - { text: Checking permissions on every request, at: check }
+  - { text: Roles and their limits, at: roles }
+  - { text: Ownership and relationship rules, at: ownership }
+  - { text: Least privilege for services too, at: least }
+
+nodes:
+  ana: { icon: client, at: [0, 0], label: Ana }
+  mallory: { icon: client, at: [0, 2], label: Mallory }
+  api: { icon: ecs, at: [1.6, 1], label: API }
+  db: { icon: dynamo, at: [3.2, 1], label: private photos }
+
+steps:
+  - id: idor
+    label: The hole
+    tag: Problem
+    title: Change one number in the URL
+    flows:
+      - { from: mallory, to: api, kind: request, label: 'GET /photos/1002' }
+      - { from: api, to: db, kind: request, label: get photo 1002 }
+      - { from: api, to: mallory, kind: response, label: 'Ana’s private photo' }
+    text: |
+      Mallory is logged in, so the API knows who she is. She opens her photo at /photos/1001, then tries /photos/1002, and gets Ana’s private photo.
+
+      The API checked who she was, but never whether she was allowed to see that photo.
+    idea: Knowing who someone is doesn’t mean they may see everything.
+
+  - id: check
+    label: Check it
+    title: Ask “may this user do this?”
+    focus: api
+    flows:
+      - { from: mallory, to: api, kind: request, label: 'GET /photos/1002' }
+      - { from: api, to: mallory, kind: response, label: '404 Not Found' }
+      - { from: ana, to: api, kind: request, label: 'GET /photos/1002' }
+      - { from: api, to: ana, kind: response, label: her photo }
+    text: |
+      Every request that touches data must check that this user may do this action on this item, on the server. Hiding a button in the app isn’t protection; anyone can send the request directly.
+
+      Answering 404 rather than 403 avoids confirming the item exists.
+    idea: Check permission on the server, for every item, on every request.
+    quiz:
+      type: choice
+      question: The app hides the Delete button from non-admins. Is that enough?
+      options:
+        - No, the server must refuse deletes from non-admins itself
+        - Yes, users can’t click what they can’t see
+        - Yes, if the app is minified
+        - Only on mobile
+      answer: 0
+      explain: Anyone can send the delete request directly, without the app. The server is the only place a check can’t be skipped.
+
+  - id: roles
+    label: Roles
+    title: Group permissions by role
+    text: |
+      Role-based access gives each user roles (viewer, editor, admin) and each role a set of allowed actions. It’s easy to understand and audit.
+
+      Roles alone can’t say "editors may edit their own posts". That needs rules about the item and the user’s relationship to it.
+    idea: Roles cover what kinds of actions a user may take; not which items.
+
+  - id: ownership
+    label: Relationships
+    title: Rules about who owns what
+    text: |
+      Many rules are relationships: you may edit your own posts; you may see a friend’s photos; you may manage invoices for your company. The check combines the user, the action and the item: does this photo belong to this user, or someone who shared it with them?
+
+      Keep these checks in one place, a shared library or policy service, so every endpoint applies the same rules.
+    idea: Combine user, action and item; keep the rules in one place.
+    quiz:
+      type: choice
+      question: Users may edit only their own posts. What must the server check on an edit?
+      options:
+        - That the post’s author is the user making the request
+        - That the user is logged in
+        - That the post exists
+        - That the request came from the official app
+      answer: 0
+      explain: Being logged in isn’t enough. The server compares the post’s owner with the requester before allowing the edit.
+
+  - id: least
+    label: Least privilege
+    title: Give each part only what it needs
+    show: [api, db]
+    text: |
+      The same rule applies to services: the photo service may read the photos table, not the payments database. If one part is compromised, it can only reach what it was given.
+
+      In the cloud, that means one narrow role per service, not a shared admin key.
+    idea: Grant every user and service the least access that does the job.
+
+  - id: recap
+    label: Recap
+    title: Allowed, not just known
+    text: |
+      Authentication says who; authorisation says what they may do. Check on the server for every item, every time. Use roles for broad permissions and relationship rules for ownership, keep rules in one place, and give services least privilege.
+    idea: 'Every request: who is it, and may they do this to this?'
+    quiz:
+      type: culprit
+      question: Mallory could read Ana’s photo. Tap the part that failed to check.
+      answer: api
+      explain: The API must check that the photo belongs to, or was shared with, the requester before returning it.

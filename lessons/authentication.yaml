@@ -1,0 +1,127 @@
+title: 'Authentication: passwords, sessions and passkeys'
+summary: Prove who someone is once, then recognise them on every request, safely.
+minutes: 8
+level: Intermediate
+challenge: chat
+
+learn:
+  - { text: How passwords should be stored, at: store }
+  - { text: Sessions and tokens after login, at: session }
+  - { text: Short-lived access tokens with refresh, at: refresh }
+  - { text: Passkeys and second factors, at: passkeys }
+  - { text: Using an identity provider, at: provider }
+
+nodes:
+  user: { icon: client, at: [0, 1], label: user }
+  app: { icon: ecs, at: [1.6, 1], label: app }
+  idp: { icon: cognito, at: [1.6, -0.3], label: identity provider }
+  db: { icon: rds, at: [3.2, 1], label: user records }
+
+steps:
+  - id: who
+    label: Who are you?
+    tag: Problem
+    title: Every request needs an identity
+    show: [user, app]
+    text: |
+      The app must know who’s asking on every request, to show the right messages and refuse strangers. Asking for a password every time is impossible, so you prove identity once and then carry proof along.
+
+      Authentication is who you are. What you may do is authorisation, the next lesson.
+    idea: Authenticate once, then recognise the user on each request.
+
+  - id: store
+    label: Passwords
+    title: Never store the password itself
+    show: [user, app, db]
+    focus: db
+    flows:
+      - { from: user, to: app, kind: request, label: 'email + password' }
+      - { from: app, to: db, kind: request, label: 'compare with stored hash' }
+    text: |
+      Store a slow, salted hash of each password (bcrypt, scrypt or Argon2), never the password. At login, hash what was typed and compare. If the database leaks, attackers get hashes that are slow to crack one by one.
+
+      Fast hashes like SHA-256 are the wrong tool: they let attackers try billions of guesses a second.
+    idea: Store slow, salted password hashes, never passwords.
+    quiz:
+      type: choice
+      question: How should a service store user passwords?
+      options:
+        - A slow, salted hash such as bcrypt or Argon2
+        - Plain text, in an encrypted database
+        - A fast SHA-256 hash
+        - Base64 encoded
+      answer: 0
+      explain: A slow hash with a unique salt per user makes each guess expensive, so a leaked table can’t be cracked in bulk. Base64 isn’t protection at all.
+
+  - id: session
+    label: Sessions
+    title: Proof after login
+    flows:
+      - { from: app, to: user, kind: response, label: 'cookie: session=9f…' }
+      - { from: user, to: app, kind: request, label: 'request + cookie' }
+    text: |
+      After login, the server issues proof the browser sends on every request. Either a session id in a cookie, looked up in a shared store, or a signed token the server can verify without a lookup.
+
+      Cookies should be HttpOnly (scripts can’t read them), Secure (HTTPS only) and SameSite (not sent by other sites’ pages).
+    idea: After login, send a session id or signed token, stored in a hardened cookie.
+
+  - id: refresh
+    label: Short-lived
+    title: Tokens that expire quickly
+    show: [user, app, idp]
+    flows:
+      - { from: user, to: app, kind: request, label: 'access token (15 min)' }
+      - { from: user, to: idp, kind: request, label: refresh token }
+      - { from: idp, to: user, kind: response, label: new access token }
+    text: |
+      A signed token can’t easily be revoked before it expires, so access tokens are short-lived, say 15 minutes. A longer-lived refresh token gets new ones, and can be revoked on logout or when something looks wrong.
+
+      A stolen access token is useful for minutes, not months.
+    idea: Short access tokens limit damage; refresh tokens keep users signed in.
+    quiz:
+      type: choice
+      question: Why are access tokens usually short-lived?
+      options:
+        - A stolen one stops working soon, since signed tokens are hard to revoke
+        - Short tokens are faster to send
+        - Users prefer logging in often
+        - Servers can’t store long tokens
+      answer: 0
+      explain: Anyone holding a valid signed token is trusted until it expires. A short life bounds the damage; refresh tokens can be revoked centrally.
+
+  - id: passkeys
+    label: Passkeys
+    title: No password to steal
+    flows:
+      - { from: app, to: user, kind: request, label: sign this challenge }
+      - { from: user, to: app, kind: response, label: signed with device key }
+    text: |
+      Passwords get reused and phished. Passkeys replace them with a key pair: the private key stays on the user’s device, unlocked by fingerprint or face; the server stores only the public key. Login is the device signing a challenge.
+
+      Nothing reusable is typed, so there’s nothing to phish. Where passwords remain, add a second factor.
+    idea: Passkeys remove passwords, and with them phishing and reuse.
+
+  - id: provider
+    label: Don’t build it
+    title: Use an identity provider
+    focus: idp
+    text: |
+      Login has many sharp edges: resets, lockouts, second factors, passkeys, social sign-in, breach detection. An identity provider (Cognito, Auth0, Okta, or your platform’s) handles them, and your services just verify its tokens.
+    idea: Delegate login to a proven identity provider; verify its tokens in your services.
+
+  - id: recap
+    label: Recap
+    title: Prove once, verify always
+    text: |
+      Store slow salted hashes, never passwords. After login, send proof in a hardened cookie, with short-lived access tokens and revocable refresh tokens. Prefer passkeys, add second factors, and let an identity provider do the hard parts.
+    idea: Make identity easy for users and expensive for attackers.
+    quiz:
+      type: choice
+      question: Why are passkeys resistant to phishing?
+      options:
+        - The secret never leaves the device, and nothing reusable is typed into a page
+        - They’re longer passwords
+        - They change every minute by email
+        - They’re stored on the server in plain text
+      answer: 0
+      explain: A fake site can’t collect anything reusable. The device only signs challenges for the real site it was registered with.

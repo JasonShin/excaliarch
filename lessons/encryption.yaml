@@ -1,0 +1,114 @@
+title: Encryption in transit and at rest
+summary: Keep data unreadable to anyone who intercepts it on the wire or steals it from storage.
+minutes: 7
+level: Intermediate
+challenge: payments
+
+learn:
+  - { text: What TLS protects on the wire, at: transit }
+  - { text: Encrypting traffic inside your network too, at: inside }
+  - { text: Encryption at rest and what it guards against, at: rest }
+  - { text: Managing keys and secrets, at: keys }
+
+nodes:
+  user: { icon: client, at: [0, 1], label: user }
+  lb: { icon: alb, at: [1.4, 1], label: load balancer }
+  app: { icon: ecs, at: [2.8, 1], label: app }
+  db: { icon: rds, at: [4.2, 1], label: database }
+  kms: { icon: secrets, at: [2.8, -0.3], label: key service }
+
+steps:
+  - id: wire
+    label: On the wire
+    tag: Problem
+    title: Anyone on the path can read it
+    show: [user, lb]
+    flows:
+      - { from: user, to: lb, kind: request, label: 'card 4242… (plain text)' }
+    text: |
+      Data crossing a café’s Wi-Fi, an ISP and several networks passes many machines. Without encryption, any of them could read or change it: passwords, card numbers, messages.
+    idea: Unencrypted traffic can be read and changed by anyone on the path.
+
+  - id: transit
+    label: TLS
+    title: Encrypt every connection
+    flows:
+      - { from: user, to: lb, kind: handshake, label: TLS handshake }
+      - { from: user, to: lb, kind: request, label: '🔒 encrypted request' }
+    text: |
+      TLS (the S in HTTPS) encrypts the connection and proves the server is who it claims, with a certificate. Eavesdroppers see only scrambled bytes, and can’t tamper without detection.
+
+      Use it for everything, not just login pages, and redirect plain HTTP to HTTPS.
+    idea: TLS encrypts traffic and proves the server’s identity.
+    quiz:
+      type: choice
+      question: What does a TLS certificate let the browser check?
+      options:
+        - That it’s talking to the real server for that domain
+        - That the user’s password is strong
+        - That the database is encrypted
+        - That the page loads fast
+      answer: 0
+      explain: The certificate, signed by a trusted authority, proves the server owns the domain, so an impostor can’t pose as it.
+
+  - id: inside
+    label: Inside too
+    title: Don’t trust the internal network
+    show: [user, lb, app, db]
+    flows:
+      - { from: lb, to: app, kind: request, label: '🔒 TLS' }
+      - { from: app, to: db, kind: request, label: '🔒 TLS' }
+    text: |
+      It was once common to decrypt at the load balancer and send plain traffic inside. But internal networks get breached too. Encrypt service-to-service and database connections as well; managed platforms make this nearly free.
+    idea: Encrypt traffic inside your network, not only at the edge.
+
+  - id: rest
+    label: At rest
+    title: Encrypt what’s stored
+    focus: db
+    text: |
+      Encryption at rest scrambles data on disk and in backups. If a disk is lost, a backup copied, or a snapshot shared by mistake, the data is unreadable without the key.
+
+      It doesn’t stop an attacker who gets into the running app: the app can read data, so they can too. That’s what access control is for.
+    idea: Encryption at rest protects lost disks and copies, not a compromised app.
+    quiz:
+      type: choice
+      question: Which threat does encryption at rest protect against?
+      options:
+        - A stolen disk or leaked backup
+        - An attacker logged in as a valid user
+        - A bug in the app that shows other users’ data
+        - Weak passwords
+      answer: 0
+      explain: Without the key, a copy of the stored bytes is useless. But the running app decrypts data for anyone it lets in.
+
+  - id: keys
+    label: Keys
+    title: The key is the secret
+    show: [user, lb, app, db, kms]
+    focus: kms
+    flows:
+      - { from: app, to: kms, kind: request, label: decrypt data key }
+      - { from: kms, to: app, kind: response, label: data key }
+    text: |
+      Encryption is only as safe as its keys. Keep them in a key management service, never in code or config files. It records every use, can rotate keys, and lets you revoke access.
+
+      API keys and passwords for other services belong in a secrets manager, fetched at runtime.
+    idea: Keys and secrets live in a key service or secrets manager, never in code.
+
+  - id: recap
+    label: Recap
+    title: Unreadable unless allowed
+    text: |
+      TLS everywhere protects data in transit, inside your network as well as at the edge. Encryption at rest protects lost disks and backups. Keys and secrets live in a managed service, rotated and audited.
+    idea: Encrypt on the wire and on disk, and guard the keys above all.
+    quiz:
+      type: choice
+      question: A developer puts the database password in the app’s source code. What’s the better practice?
+      options:
+        - Fetch it at runtime from a secrets manager
+        - Encode it in base64 in the code
+        - Put it in a comment instead
+        - Email it to the team
+      answer: 0
+      explain: Code is copied, shared and stored in history. A secrets manager keeps the password out of code, controls who can read it, and allows rotation.
