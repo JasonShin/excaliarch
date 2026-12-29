@@ -1,0 +1,136 @@
+title: Observability with metrics, logs and traces
+summary: See what your system is doing, find problems before users report them, and know where to look.
+minutes: 8
+level: Intermediate
+challenge: video
+
+learn:
+  - { text: What metrics tell you, at: metrics }
+  - { text: Structured logs for the details, at: logs }
+  - { text: Following one request with a trace, at: traces }
+  - { text: Alerting on what users feel, at: alerts }
+  - { text: Error budgets and service levels, at: slo }
+
+metrics:
+  - { id: p99, label: p99 latency, unit: ms }
+  - { id: errors, label: Error rate, unit: '%' }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  api: { icon: ecs, at: [1.4, 1], label: API }
+  db: { icon: dynamo, at: [2.8, -0.1], label: database }
+  jobs: { icon: lambda, at: [2.8, 2.1], label: workers }
+  cw: { icon: cloudwatch, at: [4.2, 1], label: monitoring }
+
+steps:
+  - id: blind
+    label: Flying blind
+    tag: Problem
+    title: Users say it’s slow; where?
+    show: [users, api, db, jobs]
+    text: |
+      Support tickets say uploads are slow. Is it the API, the database, the workers, or the users’ networks? Without data, you guess, and change things at random.
+
+      Observability is collecting enough signals to answer new questions about the system without shipping new code.
+    idea: You can’t fix what you can’t see.
+
+  - id: metrics
+    label: Metrics
+    title: Numbers over time
+    show: [users, api, db, jobs, cw]
+    focus: cw
+    flows:
+      - { from: api, to: cw, kind: request, label: 'latency, errors, requests' }
+      - { from: db, to: cw, kind: request, label: 'throttles, CPU' }
+      - { from: jobs, to: cw, kind: request, label: 'queue age, failures' }
+    metrics: { p99: 1800, errors: 0.4 }
+    text: |
+      Metrics are cheap numbers sampled over time: requests per second, errors, latency percentiles, queue age. Graphs show trends and when something changed.
+
+      For each service, start with rate, errors and duration. They describe what users experience.
+    idea: Metrics show what changed and when; start with rate, errors and duration.
+
+  - id: logs
+    label: Logs
+    title: Details for one event
+    focus: api
+    text: |
+      Logs record individual events. Write them as structured fields, not prose: user id, request id, route, status, duration. Then you can filter ("errors for user 42 in the last hour") instead of reading.
+
+      Logs are detailed but expensive at volume, so sample routine ones and keep every error.
+    idea: Structured logs make individual events searchable.
+
+  - id: traces
+    label: Traces
+    title: Follow one request everywhere
+    flows:
+      - { from: users, to: api, kind: request, label: 'trace 7f3: upload' }
+      - { from: api, to: db, kind: request, label: 'trace 7f3: 40 ms' }
+      - { from: api, to: jobs, kind: request, label: 'trace 7f3: 1,700 ms' }
+    text: |
+      A trace follows one request through every service, passing a trace id along. It shows a timeline: 40 ms in the database, 1,700 ms waiting on the workers. The slow hop is obvious.
+
+      In a system of many services, traces are often the fastest way from "slow" to "here".
+    idea: Traces show where one request spent its time across services.
+    quiz:
+      type: culprit
+      question: The trace for a slow upload shows 40 ms in the database and 1,700 ms in one other hop. Tap where the time went.
+      answer: jobs
+      explain: The workers took 1,700 of the 1,800 ms. That’s where to look first, perhaps a growing queue or too few workers.
+
+  - id: alerts
+    label: Alerts
+    title: Wake people for what users feel
+    focus: cw
+    metrics: { p99: 2400, errors: 3 }
+    text: |
+      Alert on symptoms users feel (errors rising, p99 latency too high, jobs waiting too long) rather than on every cause (CPU at 80%). A high CPU that hurts no one shouldn’t wake anyone at 3 am.
+
+      Every alert should need a human to act. Noisy alerts get ignored, including the one that matters.
+    idea: Alert on user-facing symptoms, and only when someone must act.
+    quiz:
+      type: choice
+      question: Which is the best thing to page someone about at night?
+      options:
+        - 5% of checkout requests failing for 10 minutes
+        - One server’s CPU at 85%
+        - Disk 60% full
+        - A single slow request
+      answer: 0
+      explain: Failing checkouts hurt users and revenue now. The others are worth a dashboard or a daytime ticket.
+
+  - id: slo
+    label: Service levels
+    title: How reliable is reliable enough?
+    text: |
+      Pick a target users would accept, say 99.9% of uploads succeed within 2 seconds each month. That’s the service level objective. The 0.1% left over is your error budget.
+
+      While budget remains, ship freely. When it’s nearly spent, slow down and fix reliability.
+    idea: A service level objective turns "reliable" into a number, and an error budget into a decision.
+    quiz:
+      type: predict
+      question: A target of 99.9% availability over a 30-day month allows about how many minutes of downtime?
+      min: 0
+      max: 120
+      step: 1
+      unit: minutes
+      answer: 43
+      within: 1
+      explain: 30 days is 43,200 minutes; 0.1% of that is about 43 minutes a month.
+
+  - id: recap
+    label: Recap
+    title: See, then act
+    text: |
+      Metrics show trends, structured logs show details, and traces show where a request’s time went. Alert on what users feel, and set service levels so you know when reliability needs attention.
+    idea: Measure what users experience, and let the numbers guide the work.
+    quiz:
+      type: choice
+      question: A request is slow and passes through six services. Which tool finds the slow one fastest?
+      options:
+        - A distributed trace of that request
+        - Average CPU across all servers
+        - Reading every log line by hand
+        - Restarting services one by one
+      answer: 0
+      explain: A trace lays out the request’s path with time spent at each hop, so the slow service stands out.

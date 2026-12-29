@@ -1,0 +1,129 @@
+title: Rate limiting and overload protection
+summary: Cap how much any one caller can ask for, and shed load gracefully when everyone asks at once.
+minutes: 8
+level: Intermediate
+challenge: rate-limiter
+
+learn:
+  - { text: Why one caller can hurt everyone, at: noisy }
+  - { text: How a token bucket allows bursts, at: bucket }
+  - { text: Telling callers to slow down with 429, at: reply }
+  - { text: Shedding load when the whole system is full, at: shed }
+  - { text: Where limits live in a design, at: where }
+
+metrics:
+  - { id: tokens, label: Tokens left, unit: of 10 }
+
+nodes:
+  good: { icon: client, at: [0, 0], label: normal callers }
+  bad: { icon: client, at: [0, 2], label: runaway script }
+  edge: { icon: waf, at: [1.4, 1], label: edge rules }
+  limiter: { icon: ecs, at: [2.8, 1], label: limiter }
+  counters: { icon: redis, at: [2.8, -0.3], label: counters }
+  api: { icon: ecs, at: [4.2, 1], label: API }
+
+steps:
+  - id: noisy
+    label: One caller
+    tag: Problem
+    title: One script, everyone’s problem
+    show: [good, bad, api]
+    focus: bad
+    flows:
+      - { from: bad, to: api, kind: request, label: request }
+      - { from: bad, to: api, kind: request, label: request }
+      - { from: bad, to: api, kind: request, label: request }
+      - { from: good, to: api, kind: request, label: request }
+    text: |
+      A customer’s script has a bug and sends 5,000 requests a second. The API slows to a crawl for everyone. Nothing is broken; it’s just doing what it’s asked by one very noisy caller.
+    idea: Without limits, the noisiest caller decides everyone’s experience.
+
+  - id: bucket
+    label: Token bucket
+    title: A bucket of permissions
+    show: [good, bad, limiter, counters, api]
+    focus: limiter
+    flows:
+      - { from: bad, to: limiter, kind: request, label: request }
+      - { from: limiter, to: counters, kind: request, label: 'take a token for key 91' }
+    metrics: { tokens: 9 }
+    text: |
+      Each caller gets a bucket of 10 tokens, refilled at 5 a second. Every request takes one token. An empty bucket means "not now".
+
+      Short bursts up to 10 are fine, but the long-run rate is capped at 5 a second. Buckets live in a shared store, so every limiter server sees the same count.
+    idea: A token bucket allows bursts but caps the average rate.
+    quiz:
+      type: predict
+      question: A bucket holds 10 tokens and refills at 5 a second. A caller with a full bucket sends requests flat out for 4 seconds. About how many get through?
+      min: 0
+      max: 60
+      step: 1
+      unit: requests
+      answer: 30
+      within: 0
+      explain: The full bucket allows 10 at once, then 5 more each second for 4 seconds, so 10 + 20 = 30.
+
+  - id: reply
+    label: Saying no
+    title: Answer 429, with a hint
+    flows:
+      - { from: bad, to: limiter, kind: request, label: request }
+      - { from: limiter, to: bad, kind: response, label: '429 · Retry-After: 2' }
+      - { from: good, to: limiter, kind: request, label: request }
+      - { from: limiter, to: api, kind: request, label: allowed }
+    metrics: { tokens: 0 }
+    text: |
+      Over the limit, the caller gets 429 Too Many Requests and a Retry-After header saying when to try again. Normal callers carry on untouched.
+
+      Well-behaved clients back off. The API is protected from the script without anyone being banned.
+    idea: Refuse quickly and politely, and say when to come back.
+
+  - id: shed
+    label: Shedding load
+    title: When everyone arrives at once
+    focus: api
+    text: |
+      Limits per caller don’t help when a million legitimate users show up together. Then the system must protect itself: reject some requests quickly rather than queue them all and time out for everyone.
+
+      Shed the least important work first. Keep checkout working; drop recommendations.
+    idea: Under overload, fail some requests fast so the rest succeed.
+    quiz:
+      type: choice
+      question: A shop is overloaded on launch day. Which requests should it shed first?
+      options:
+        - Product recommendations
+        - Checkout
+        - Login
+        - Payment confirmations
+      answer: 0
+      explain: Recommendations are nice to have. Checkout and payments are why the system exists, so they keep their capacity.
+
+  - id: where
+    label: Where limits go
+    title: Layers of protection
+    show: [good, bad, edge, limiter, counters, api]
+    flows:
+      - { from: bad, to: edge, kind: request, label: flood from one address }
+      - { from: edge, to: bad, kind: response, label: blocked at the edge }
+    text: |
+      Limits come in layers. At the edge, a firewall blocks floods by address before they cost you anything. At the API, a limiter enforces each customer’s plan. Inside, services cap queue lengths and concurrent work.
+
+      If the limiter itself fails, decide on purpose: usually let traffic through, so a limiter outage isn’t an API outage.
+    idea: Limit at the edge, per caller, and inside, and decide what happens if the limiter fails.
+
+  - id: recap
+    label: Recap
+    title: Fair shares
+    text: |
+      Rate limits keep one caller from hurting everyone: a token bucket per key, in a shared store, answering 429 with Retry-After. When the whole system is full, shed the least important work fast.
+    idea: Protect the system from its busiest callers, and from its busiest days.
+    quiz:
+      type: choice
+      question: Why keep rate-limit counters in a shared store like Redis?
+      options:
+        - So every limiter server counts the same caller’s requests together
+        - So counters are faster than memory
+        - So limits never need changing
+        - So the API needs no authentication
+      answer: 0
+      explain: Separate counts per server would multiply each caller’s allowance by the number of servers.

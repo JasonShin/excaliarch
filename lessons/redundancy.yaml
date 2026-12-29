@@ -1,0 +1,133 @@
+title: Redundancy, failover and recovery
+summary: Assume every part will fail, and arrange things so users barely notice.
+minutes: 8
+level: Intermediate
+challenge: tickets
+
+learn:
+  - { text: Finding single points of failure, at: spof }
+  - { text: Spreading copies across zones, at: zones }
+  - { text: Active-active vs active-passive, at: modes }
+  - { text: Recovery targets and backups, at: backup }
+  - { text: Practising failure on purpose, at: drill }
+
+metrics:
+  - { id: uptime, label: Availability, unit: '%' }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  lb: { icon: alb, at: [1.3, 1], label: load balancer }
+  a1: { icon: ecs, at: [2.6, -0.2], label: 'app, zone A' }
+  b1: { icon: ecs, at: [2.6, 2.2], label: 'app, zone B' }
+  dbA: { icon: rds, at: [3.9, -0.2], label: 'primary, zone A' }
+  dbB: { icon: rds, at: [3.9, 2.2], label: 'standby, zone B' }
+
+steps:
+  - id: spof
+    label: Weak points
+    tag: Problem
+    title: Anything with one copy
+    show: [users, lb, a1, dbA]
+    metrics: { uptime: 99 }
+    text: |
+      Trace a request through the system. Every part with only one copy is a single point of failure: when it fails, everything behind it stops.
+
+      Here that’s the one app server and the one database, both in one data centre.
+    idea: Look for parts with one copy. Each is an outage waiting to happen.
+    quiz:
+      type: culprit
+      question: Tap the single point of failure that holds all the data.
+      answer: dbA
+      explain: There’s only one database, so if it fails, every request that needs data fails, and a lost disk could lose the data itself. The single app server is another weak point, but it holds nothing that can’t be rebuilt.
+
+  - id: zones
+    label: Zones
+    title: Copies in separate places
+    show: [users, lb, a1, b1, dbA, dbB]
+    flows:
+      - { from: lb, to: a1, kind: request, label: request }
+      - { from: lb, to: b1, kind: request, label: request }
+      - { from: dbA, to: dbB, kind: request, label: copy every write }
+    metrics: { uptime: 99.95 }
+    text: |
+      Run copies in at least two availability zones: separate data centres in one region, with their own power and network. App servers run in both behind the load balancer; the database keeps a standby in the other zone.
+
+      A fire, power cut or network fault in one zone takes out only half.
+    idea: Spread every tier across zones, so one site failing is survivable.
+
+  - id: failover
+    label: A zone fails
+    title: Zone A goes dark
+    focus: b1
+    flows:
+      - { from: lb, to: b1, kind: request, label: all traffic }
+      - { from: b1, to: dbB, kind: request, label: 'writes (promoted)' }
+    text: |
+      Zone A loses power. Health checks fail, so the load balancer sends everything to zone B. The database standby is promoted to primary within a minute.
+
+      Users see a brief blip. Zone B must have room for the full load, so each zone usually runs with spare capacity.
+    idea: Failover only works if the survivors have room for everyone.
+    quiz:
+      type: predict
+      question: You run two zones and must survive losing either one at peak. Peak needs 10 servers. How many servers in total?
+      min: 0
+      max: 40
+      step: 1
+      unit: servers
+      answer: 20
+      within: 0
+      explain: Each zone alone must carry the full peak, so 10 in each. With three zones, 5 per zone (15 total) would do, which is why three is common.
+
+  - id: modes
+    label: Active or standby
+    title: Both working, or one waiting
+    text: |
+      Active-active: both copies serve traffic all the time, so a failure just shifts load. Active-passive: a standby waits and takes over when needed. It’s simpler, but you only find out it works when you need it.
+
+      Stateless app servers are easy to run active-active. Databases are usually active-passive, because two primaries accepting writes is hard.
+    idea: Active-active for stateless parts; active-passive is common for databases.
+
+  - id: backup
+    label: Recovery
+    title: When copies aren’t enough
+    text: |
+      Replicas copy mistakes too: a bad deploy that deletes rows deletes them everywhere. Backups and point-in-time recovery let you go back.
+
+      Two targets guide the plan: how much data you can lose (RPO, say 5 minutes) and how long you can be down (RTO, say 1 hour). Test restores, or you don’t really have backups.
+    idea: Replicas protect against failures; backups protect against mistakes.
+    quiz:
+      type: choice
+      question: A bad script deletes half the orders table, and replication copies the deletion everywhere. What gets the data back?
+      options:
+        - A backup or point-in-time restore from before the script ran
+        - Promoting a replica
+        - Adding another zone
+        - Restarting the database
+      answer: 0
+      explain: Replicas faithfully copy the deletion. Only a backup taken before it, or point-in-time recovery, can bring the rows back.
+
+  - id: drill
+    label: Practise
+    title: Fail on purpose
+    text: |
+      Failover paths that are never used tend not to work when needed. Teams kill servers and switch zones on purpose, in daylight, with people watching: game days and chaos experiments.
+
+      Each drill finds a weakness while it’s cheap to fix.
+    idea: Rehearse failure, so the real thing is routine.
+
+  - id: recap
+    label: Recap
+    title: Expect failure
+    text: |
+      Remove single points of failure, spread copies across zones with room to spare, decide active-active or standby per tier, keep tested backups for mistakes, and practise failing.
+    idea: Every part fails eventually. Design so it doesn’t matter.
+    quiz:
+      type: choice
+      question: Which protects against an entire data centre losing power?
+      options:
+        - Running copies in a second availability zone
+        - A bigger server
+        - More memory for the cache
+        - Daily backups alone
+      answer: 0
+      explain: A second zone keeps serving while the first is dark. Backups help you rebuild later, not keep running.

@@ -1,0 +1,144 @@
+title: Timeouts, retries and circuit breakers
+summary: Stop one slow dependency from dragging everything down with it.
+minutes: 8
+level: Intermediate
+challenge: payments
+
+learn:
+  - { text: Why every call needs a timeout, at: timeout }
+  - { text: Retrying with backoff and jitter, at: retry }
+  - { text: How retries can cause a storm, at: storm }
+  - { text: Circuit breakers that fail fast, at: breaker }
+  - { text: Degrading gracefully, at: fallback }
+
+metrics:
+  - { id: waiting, label: Requests stuck waiting, unit: requests }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  app: { icon: ecs, at: [1.5, 1], label: checkout service }
+  psp: { icon: psp, at: [3, -0.1], label: payment provider }
+  recs: { icon: lambda, at: [3, 2.1], label: recommendations }
+
+steps:
+  - id: hang
+    label: A slow call
+    tag: Problem
+    title: One dependency gets slow
+    focus: recs
+    flows:
+      - { from: users, to: app, kind: request, label: checkout page }
+      - { from: app, to: recs, kind: request, label: you might also like? }
+    metrics: { waiting: 4000 }
+    text: |
+      The recommendations service starts taking 30 seconds to answer. Checkout calls it for every page, and waits. Thousands of requests pile up, each holding a thread and a connection.
+
+      Soon checkout has none left, and stops working too, even though payments are fine.
+    idea: 'A slow dependency is worse than a dead one: it ties up everything that waits for it.'
+
+  - id: timeout
+    label: Timeouts
+    title: Give up on purpose
+    flows:
+      - { from: app, to: recs, kind: request, label: you might also like? }
+      - { from: app, to: users, kind: response, label: page without recs (after 300 ms) }
+    metrics: { waiting: 40 }
+    text: |
+      Every call to another service gets a timeout, set from how long it normally takes: if recommendations usually answer in 80 ms, give up at 300.
+
+      Now a slow dependency costs each request a short, bounded wait, and resources are freed.
+    idea: Every network call needs a timeout. No exceptions.
+    quiz:
+      type: choice
+      question: A dependency usually answers in 50 ms, and occasionally in 150. What’s a sensible timeout?
+      options:
+        - About 300 ms
+        - 60 seconds
+        - No timeout, wait as long as it takes
+        - 5 ms
+      answer: 0
+      explain: A few times the normal slow case gives room for hiccups, while still freeing resources quickly if it hangs. 5 ms would fail healthy calls.
+
+  - id: retry
+    label: Retries
+    title: Try again, a little later
+    focus: psp
+    flows:
+      - { from: app, to: psp, kind: request, label: 'charge (try 1)' }
+      - { from: app, to: psp, kind: request, label: 'charge (try 2, after 200 ms)' }
+      - { from: psp, to: app, kind: response, label: approved }
+    text: |
+      Many failures are momentary: a dropped connection, a restarting server. A retry often succeeds. Wait a little longer before each try (exponential backoff), add randomness (jitter) so clients don’t retry in lockstep, and stop after a few tries.
+
+      Retry only what’s safe to repeat: a payment needs an idempotency key so a retry can’t charge twice.
+    idea: Retry briefly, with growing random waits, and only idempotent calls.
+
+  - id: storm
+    label: Retry storm
+    title: When retries make it worse
+    focus: psp
+    flows:
+      - { from: app, to: psp, kind: request, label: retry }
+      - { from: app, to: psp, kind: request, label: retry }
+      - { from: app, to: psp, kind: request, label: retry }
+    text: |
+      If a service is overloaded, every client retrying three times instantly quadruples its load at the worst moment. Layers multiply it: three layers each retrying three times can turn one request into 64.
+
+      Retry at one layer, back off, and cap retries.
+    idea: Retries add load. Uncoordinated retries can turn a blip into an outage.
+    quiz:
+      type: predict
+      question: Three layers each try a failing call up to 4 times (1 try plus 3 retries). How many calls can reach the bottom service for one user request?
+      min: 0
+      max: 100
+      step: 1
+      unit: calls
+      answer: 64
+      within: 0
+      explain: 4 × 4 × 4 = 64. Retry in one place only, and let the others fail fast.
+
+  - id: breaker
+    label: Circuit breaker
+    title: Stop calling a broken service
+    focus: app
+    flows:
+      - { from: users, to: app, kind: request, label: checkout page }
+      - { from: app, to: users, kind: response, label: 'page (recs skipped: circuit open)' }
+    text: |
+      A circuit breaker watches calls to a dependency. When most fail, it opens: calls fail instantly without being sent, giving the dependency room to recover. After a pause it lets a few through to test; if they succeed, it closes again.
+    idea: A circuit breaker fails fast while a dependency recovers.
+
+  - id: fallback
+    label: Degrade
+    title: Show something useful anyway
+    text: |
+      When recommendations are unavailable, show bestsellers from a cache, or nothing at all. Checkout still works. Decide for each dependency what the page does without it.
+    idea: Plan what each feature does when a dependency is missing.
+    quiz:
+      type: breaks
+      design: chat
+      question: In the group chat design, the notifier that sends push notifications fails. What happens?
+      options:
+        - Chat keeps working; push notifications are delayed until it recovers
+        - Nobody can send messages
+        - Messages are lost
+        - Everyone is logged out
+      answer: 0
+      explain: Notifications run off a queue in the background. Messages are saved and delivered live as normal; notifications wait and go out once the notifier is back.
+
+  - id: recap
+    label: Recap
+    title: Contain the damage
+    text: |
+      Put a timeout on every call, retry briefly with backoff and jitter in one layer only, open a circuit when a dependency keeps failing, and design a fallback for each feature.
+    idea: Make failures small, fast and local.
+    quiz:
+      type: choice
+      question: Why is a slow dependency often worse than one that’s down?
+      options:
+        - Callers wait on it and run out of threads and connections
+        - Slow services lose data
+        - Slow services can’t be monitored
+        - It isn’t; slow is always better
+      answer: 0
+      explain: A dead service fails fast. A slow one holds every caller’s resources while they wait, spreading the problem upstream.
