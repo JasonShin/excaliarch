@@ -172,6 +172,29 @@ Quizzes are scored by fixed rules, and every one has `question` and `explain`:
 
 Quote text that contains `: ` or, inside `{ }`, a comma. Unknown fields are refused, so a typo fails with the file and field named.
 
+## Agent skill: draw diagrams with Claude, Cursor or Codex
+
+`skills/excaliarch/` is a skill that teaches coding agents the `.excaliarch` file format and every service on the board. The agent writes a diagram, checks it, and gives you a link that opens it on [excaliarch.com](https://www.excaliarch.com). It can also read a design back and print it in the terminal.
+
+Install it:
+
+- **Claude Code**: `/plugin marketplace add JasonShin/excaliarch`, then `/plugin install excaliarch@excaliarch`
+- **By hand** (Claude Code, Cursor, Codex and other tools that read `SKILL.md`): copy `skills/excaliarch` into `~/.claude/skills/` (Claude Code; Cursor reads it too), `.cursor/skills/` in a project (Cursor), or `~/.agents/skills/` (Codex)
+
+Then ask, for example: *"Draw an Excaliarch diagram of a URL shortener with a cache and click counting, and give me the link."*
+
+The script needs Node 18 or later and nothing else:
+
+```sh
+node skills/excaliarch/scripts/excaliarch.mjs check design.excaliarch   # every mistake, by element and field
+node skills/excaliarch/scripts/excaliarch.mjs show design.excaliarch    # services, settings and arrows as text
+node skills/excaliarch/scripts/excaliarch.mjs link design.excaliarch    # a link that opens it on the board
+```
+
+The drawing travels inside the link (after `#`), so it never reaches a server. On the board you can also open a file from ☰ → Open, drop it on the board, or paste its text.
+
+Both files are generated from the app's service catalogue: don't edit them by hand.
+
 ## License
 
 [CC BY 4.0](LICENSE): use and adapt these challenges for anything, as long as you credit Excaliarch (excaliarch.com).

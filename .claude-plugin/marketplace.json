@@ -1,0 +1,11 @@
+{
+  "name": "excaliarch",
+  "owner": { "name": "Excaliarch" },
+  "plugins": [
+    {
+      "name": "excaliarch",
+      "source": "./",
+      "description": "Draw, read and check architecture diagrams for excaliarch.com"
+    }
+  ]
+}
