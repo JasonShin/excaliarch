@@ -1,0 +1,175 @@
+title: Scaling up vs scaling out
+summary: When one server isn’t enough, buy a bigger one or add more. Each has a ceiling.
+minutes: 8
+level: Beginner
+challenge: short-links
+
+learn:
+  - { text: 'What scaling up buys you, and where it stops', at: up }
+  - { text: How scaling out spreads load over many servers, at: out }
+  - { text: Why many small servers survive a crash, at: crash }
+  - { text: What servers must give up to be interchangeable, at: state }
+  - { text: Why the database becomes the next limit, at: database }
+
+metrics:
+  - { id: capacity, label: Capacity, unit: req/s }
+  - { id: servers, label: App servers, unit: running }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  lb: { icon: alb, at: [1.2, 1], label: load balancer }
+  a: { icon: ec2, at: [2.4, 1], label: server }
+  b: { icon: ec2, at: [2.4, -0.25], label: server 2 }
+  c: { icon: ec2, at: [2.4, 2.25], label: server 3 }
+  db: { icon: rds, at: [3.6, 1], label: database }
+
+steps:
+  - id: full
+    label: Too busy
+    tag: Problem
+    title: One server, too much traffic
+    show: [users, a, db]
+    focus: a
+    flows:
+      - { from: users, to: a, kind: request, label: request }
+      - { from: users, to: a, kind: request, label: request }
+      - { from: a, to: users, kind: response, label: 'slow answer' }
+    metrics: { capacity: 1000, servers: 1 }
+    text: |
+      Your app runs on one server that handles 1,000 requests a second. A launch is coming, and you expect 3,000.
+
+      There are two ways to get more capacity: make the server bigger, or add more servers.
+    idea: Scale up means a bigger machine. Scale out means more machines.
+
+  - id: up
+    label: Scale up
+    title: A bigger machine
+    focus: a
+    metrics: { capacity: 2000 }
+    text: |
+      Move the app to a server with twice the CPUs and memory. Nothing in the code changes, and capacity roughly doubles.
+
+      It’s the quickest fix, and often the right first one. But the biggest machines cost far more per unit of capacity, there is a largest one you can buy, and it’s still a single machine: when it restarts or fails, the site goes with it.
+    idea: Scaling up is simple until it isn’t. There’s a biggest machine, and it’s still one machine.
+    quiz:
+      type: choice
+      question: Which is a real limit of scaling up?
+      options:
+        - There’s a largest machine you can buy, and it’s still one point of failure
+        - It needs a load balancer in front
+        - The code has to be rewritten
+        - It can’t use more memory
+      answer: 0
+      explain: A bigger machine needs no code changes, but it has a ceiling, and one machine means one failure takes the site down.
+
+  - id: out
+    label: Scale out
+    title: More machines
+    show: [users, lb, a, b, c, db]
+    focus: lb
+    flows:
+      - { from: users, to: lb, kind: request, label: requests }
+      - { from: lb, to: b, kind: request, label: request 1 }
+      - { from: lb, to: a, kind: request, label: request 2 }
+      - { from: lb, to: c, kind: request, label: request 3 }
+    metrics: { capacity: 3000, servers: 3 }
+    text: |
+      Instead, run three ordinary servers and put a load balancer in front. It spreads requests across them, so together they handle 3,000 a second.
+
+      Need more? Add a fourth. There’s no ceiling in sight, and ordinary servers are cheap.
+    idea: Scaling out adds capacity a server at a time, with no top limit.
+    quiz:
+      type: predict
+      question: Each server handles 1,000 requests a second. You expect 3,000 at peak and want one spare, so a failure doesn’t overload the rest. How many servers?
+      min: 0
+      max: 10
+      step: 1
+      unit: servers
+      answer: 4
+      within: 0
+      explain: Three to carry the peak, plus one spare. Lose any one server and the other three still cope.
+
+  - id: crash
+    label: A crash
+    title: One server dies
+    focus: lb
+    flows:
+      - { from: lb, to: b, kind: request, label: request }
+      - { from: lb, to: c, kind: request, label: request }
+    metrics: { capacity: 2000 }
+    text: |
+      One of the servers crashes. The load balancer notices and stops sending it traffic. The others carry on.
+
+      Capacity drops by a third, but nobody sees an error page. With one big server, the same crash would have been an outage.
+    idea: Many small servers turn a crash into lost capacity, not an outage.
+
+  - id: state
+    label: The catch
+    title: Servers must be interchangeable
+    flows:
+      - { from: users, to: lb, kind: request, label: my cart }
+      - { from: lb, to: b, kind: request, label: my cart }
+      - { from: b, to: users, kind: response, label: who are you? }
+    text: |
+      Scaling out has a price. Any request can land on any server, so a server can’t keep anything that matters in its own memory or disk: logins, carts, uploaded files.
+
+      If it does, your next request may reach a server that has never heard of you. The next lessons show where that state goes instead.
+    idea: Servers you can add and remove freely must not keep important state to themselves.
+    quiz:
+      type: choice
+      question: After scaling out, users are logged out at random. What’s the likely cause?
+      options:
+        - Each server keeps login sessions in its own memory
+        - The database is too slow
+        - The load balancer is down
+        - DNS answers are cached
+      answer: 0
+      explain: The login was stored on one server. When the load balancer sends the next request elsewhere, that server has no session for you.
+
+  - id: database
+    label: The database
+    title: The next limit
+    focus: db
+    flows:
+      - { from: a, to: db, kind: request, label: query }
+      - { from: b, to: db, kind: request, label: query }
+      - { from: c, to: db, kind: request, label: query }
+    text: |
+      App servers scale out easily because they’re interchangeable. The database isn’t: every server reads and writes the same data.
+
+      Add servers and the database gets busier. That’s why the database is usually the hardest part to scale, with caches, read replicas and sharding as the tools (later lessons).
+    idea: Scale the stateless parts out freely; the stateful parts need more thought.
+    quiz:
+      type: culprit
+      question: Traffic doubles again. You add three more app servers, but pages still slow down. Tap the part that’s now the limit.
+      answer: db
+      explain: All the app servers share one database. Adding servers adds load to it, so it becomes the bottleneck.
+
+  - id: auto
+    label: Autoscaling
+    title: Scale by rule, not by hand
+    show: [users, lb, a, b, c, db]
+    text: |
+      Traffic rises in the evening and drops at night. Autoscaling adds servers when they get busy, say above 60% CPU, and removes them when it’s quiet, so you pay for what you use.
+
+      Serverless functions go further: the platform runs as many copies as there are requests, and none when there are none.
+    idea: Let rules add and remove servers. Keep headroom, because new servers take time to start.
+
+  - id: recap
+    label: Recap
+    title: Up, then out
+    text: |
+      Scaling up is the quick fix: no code changes, but a ceiling and a single point of failure. Scaling out has no ceiling and survives crashes, but asks servers to keep no state of their own.
+
+      Most systems do both: reasonably sized servers, scaled out, with the database scaled more carefully.
+    idea: Scale up for simplicity, out for size and safety.
+    quiz:
+      type: choice
+      question: When does scaling up make the most sense?
+      options:
+        - Early on, or for a part that’s hard to split, like a database
+        - When you must survive a server failure
+        - When traffic swings a lot through the day
+        - Never
+      answer: 0
+      explain: It’s simple and needs no changes, which suits small systems and parts that can’t easily be split. For failures and swings, scale out.

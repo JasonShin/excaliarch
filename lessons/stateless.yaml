@@ -1,0 +1,150 @@
+title: Stateless services and shared state
+summary: Make any server able to answer any request, by keeping state somewhere they all share.
+minutes: 8
+level: Beginner
+challenge: rate-limiter
+
+learn:
+  - { text: 'What state is, and why it pins users to servers', at: state }
+  - { text: Why sticky sessions are only a patch, at: sticky }
+  - { text: Moving sessions to a shared store, at: shared }
+  - { text: Where uploaded files belong, at: files }
+  - { text: Why counters have to be shared too, at: counters }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  lb: { icon: alb, at: [1.2, 1], label: load balancer }
+  a: { icon: ecs, at: [2.4, 0.3], label: server A }
+  b: { icon: ecs, at: [2.4, 1.7], label: server B }
+  store: { icon: redis, at: [3.6, 0.3], label: session store }
+  files: { icon: s3, at: [3.6, 1.7], label: file storage }
+
+steps:
+  - id: lost
+    label: Logged out
+    tag: Problem
+    title: Logged in, then a stranger
+    show: [users, lb, a, b]
+    flows:
+      - { from: users, to: lb, kind: request, label: log in }
+      - { from: lb, to: a, kind: request, label: log in }
+      - { from: a, to: users, kind: response, label: welcome back }
+      - { from: users, to: lb, kind: request, label: show my cart }
+      - { from: lb, to: b, kind: request, label: show my cart }
+      - { from: b, to: users, kind: response, label: please log in }
+    text: |
+      You log in, and server A remembers you in its memory. Your next request is sent to server B, which has never heard of you.
+
+      The servers aren’t broken. They each keep their own notes, and the load balancer doesn’t know about them.
+    idea: When servers keep state in memory, the next request may land on one that doesn’t know you.
+
+  - id: state
+    label: State
+    title: What counts as state
+    text: |
+      State is anything a server remembers between requests: login sessions, shopping carts, uploaded files, counters, half-finished work.
+
+      A stateless server keeps none of it. Each request carries or fetches what it needs, so any server can answer it, and servers can be added or removed at any time.
+    idea: Stateless means any server can answer any request.
+    quiz:
+      type: choice
+      question: Which of these is fine to keep only in one server’s memory?
+      options:
+        - A cache of data that’s also in the database
+        - A user’s login session
+        - A file the user just uploaded
+        - A count of requests for rate limiting
+      answer: 0
+      explain: 'Losing a cache only costs speed: the data can be read again. Losing the others loses the user’s login, their file, or lets them past the limit.'
+
+  - id: sticky
+    label: Sticky sessions
+    title: A patch, not a fix
+    flows:
+      - { from: users, to: lb, kind: request, label: show my cart }
+      - { from: lb, to: a, kind: request, label: 'you again: server A' }
+    text: |
+      The load balancer can send each user back to the same server every time, with a cookie. These are sticky sessions, and the cart shows up.
+
+      But one server can end up with all the busy users, and when it restarts or is removed, everyone on it is logged out.
+    idea: Sticky sessions hide the problem until a server goes away.
+
+  - id: shared
+    label: Shared store
+    title: Keep sessions where everyone can see them
+    show: [users, lb, a, b, store]
+    focus: store
+    flows:
+      - { from: a, to: store, kind: request, label: save session 42 }
+      - { from: users, to: lb, kind: request, label: show my cart }
+      - { from: lb, to: b, kind: request, label: show my cart }
+      - { from: b, to: store, kind: request, label: load session 42 }
+      - { from: store, to: b, kind: response, label: here it is }
+    text: |
+      Move sessions out of the servers into a shared store, such as Redis. Server A saves your session there; server B loads it on the next request.
+
+      Now the servers are interchangeable again. The store is the one thing that has to be reliable, so it’s run with a replica.
+    idea: Put state in a shared store; servers become interchangeable.
+
+  - id: tokens
+    label: Tokens
+    title: Or carry it with you
+    flows:
+      - { from: users, to: lb, kind: request, label: request + signed token }
+      - { from: lb, to: b, kind: request, label: request + signed token }
+    text: |
+      Another way: after login, give the browser a signed token saying who it is. Every request carries it, and any server can check the signature without looking anything up.
+
+      The trade-off: a token is hard to take back before it expires, so they’re kept short-lived.
+    idea: Signed tokens make identity stateless, at the cost of easy revocation.
+
+  - id: files
+    label: Files
+    title: Not on the server’s disk
+    show: [users, lb, a, b, store, files]
+    focus: files
+    flows:
+      - { from: a, to: files, kind: request, label: save photo.jpg }
+      - { from: b, to: files, kind: request, label: read photo.jpg }
+    text: |
+      An upload saved to server A’s disk can’t be served by B, and vanishes when A is replaced. Save uploads to object storage instead, where every server, and a CDN, can reach them.
+    idea: Files go to shared storage, never a server’s own disk.
+
+  - id: counters
+    label: Counters
+    title: Counting across servers
+    focus: store
+    text: |
+      A rate limiter allows each caller 100 requests a minute. If each server counts on its own, a caller spread across five servers gets five separate allowances.
+
+      The count has to live in one shared place, like Redis, where every server adds to the same number.
+    idea: Anything that must add up across servers needs one shared counter.
+    quiz:
+      type: predict
+      question: A limit of 100 requests a minute is counted separately on each of 5 servers behind a round-robin load balancer. How many requests a minute can one caller get through?
+      min: 0
+      max: 1000
+      step: 10
+      unit: requests
+      answer: 500
+      within: 0
+      explain: Round robin spreads the caller evenly, so each server sees 100 and allows them all. That’s 5 × 100 = 500, five times the limit.
+
+  - id: recap
+    label: Recap
+    title: Stateless servers, shared state
+    text: |
+      State doesn’t disappear; it moves. Sessions go to a shared store or a signed token, files to object storage, counters to one shared place.
+
+      What’s left on each server is code and caches, so you can add, remove and replace them freely.
+    idea: Move state out, and servers become disposable.
+    quiz:
+      type: choice
+      question: Why make app servers stateless?
+      options:
+        - So any server can handle any request, and servers can come and go freely
+        - So they use less memory
+        - So the database isn’t needed
+        - So requests don’t need a load balancer
+      answer: 0
+      explain: That freedom is what makes scaling out, autoscaling, health checks and deploys simple.

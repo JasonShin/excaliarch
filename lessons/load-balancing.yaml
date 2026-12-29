@@ -1,0 +1,181 @@
+title: Load balancing and health checks
+summary: One address in front of many servers, sending traffic only to the healthy ones.
+minutes: 8
+level: Beginner
+challenge: chat
+
+learn:
+  - { text: What a load balancer does that DNS can’t, at: lb }
+  - { text: 'Round robin, least connections and hashing', at: spread }
+  - { text: How health checks keep traffic off dead servers, at: health }
+  - { text: Draining servers for safe deploys, at: drain }
+  - { text: What changes with long-lived connections, at: sockets }
+
+metrics:
+  - { id: healthy, label: Healthy servers, unit: of 3 }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  dns: { icon: dns, at: [1.2, -0.25], label: DNS }
+  lb: { icon: alb, at: [1.2, 1], label: load balancer }
+  a: { icon: ecs, at: [2.6, -0.25], label: server A }
+  b: { icon: ecs, at: [2.6, 1], label: server B }
+  c: { icon: ecs, at: [2.6, 2.25], label: server C }
+
+steps:
+  - id: many
+    label: Many servers
+    tag: Problem
+    title: Three servers, one name
+    show: [users, dns, a, b, c]
+    focus: dns
+    flows:
+      - { from: users, to: dns, kind: request, label: where is chat.example? }
+      - { from: dns, to: users, kind: response, label: 'A, B or C' }
+    metrics: { healthy: 3 }
+    text: |
+      You run three servers. Users type one name. How does each request find a server?
+
+      DNS could hand out all three addresses in turn. But answers are cached for minutes, it can’t tell if a server has died, and it has no idea how busy each one is.
+    idea: Spreading traffic well needs something that sees every request and knows which servers are healthy.
+
+  - id: lb
+    label: Load balancer
+    title: One address in front
+    show: [users, lb, a, b, c]
+    focus: lb
+    flows:
+      - { from: users, to: lb, kind: request, label: request }
+      - { from: lb, to: a, kind: request, label: forwarded }
+      - { from: a, to: lb, kind: response, label: answer }
+      - { from: lb, to: users, kind: response, label: answer }
+    text: |
+      A load balancer has one address. Every request goes to it, and it forwards each one to a server behind it.
+
+      Users never see the servers, so you can add, remove and replace them without anyone noticing.
+    idea: The load balancer is the one front door; the servers behind it can change freely.
+
+  - id: spread
+    label: Spreading
+    title: Who gets the next request?
+    flows:
+      - { from: lb, to: a, kind: request, label: '1' }
+      - { from: lb, to: b, kind: request, label: '2' }
+      - { from: lb, to: c, kind: request, label: '3' }
+      - { from: lb, to: a, kind: request, label: '4' }
+    text: |
+      Round robin sends requests to each server in turn. It’s fair when requests are alike.
+
+      Least connections sends each one to the server with the fewest in progress, which copes better when some requests are slow. Hashing on something like the user id always sends the same user to the same server.
+    idea: Round robin for similar requests, least connections for mixed ones, hashing when the same server matters.
+    quiz:
+      type: choice
+      question: Some requests take 10 ms and others take 2 seconds. Which spreads the load best?
+      options:
+        - Least connections
+        - Round robin
+        - Always server A
+        - Whichever server answered last
+      answer: 0
+      explain: Round robin can pile slow requests onto one server. Least connections sends new work to whoever is least busy right now.
+
+  - id: health
+    label: Health checks
+    title: Is everyone still alive?
+    focus: c
+    flows:
+      - { from: lb, to: a, kind: handshake, label: GET /health }
+      - { from: a, to: lb, kind: response, label: 200 OK }
+      - { from: lb, to: c, kind: handshake, label: GET /health }
+    metrics: { healthy: 2 }
+    text: |
+      Every few seconds the load balancer asks each server for /health. Server C stops answering.
+
+      After a few failures in a row, the load balancer takes C out of rotation. Requests keep flowing to A and B. When C answers again, it goes back in.
+    idea: Health checks keep traffic off servers that can’t answer.
+    quiz:
+      type: predict
+      question: Health checks run every 10 seconds, and a server is removed after 3 failures in a row. At most, how long does a dead server keep getting traffic?
+      min: 0
+      max: 120
+      step: 5
+      unit: seconds
+      answer: 30
+      within: 0
+      explain: Three missed checks, 10 seconds apart, is up to 30 seconds. Check more often to react faster, but not so often that a brief hiccup removes a healthy server.
+
+  - id: drain
+    label: Draining
+    title: Deploys without errors
+    focus: b
+    flows:
+      - { from: lb, to: a, kind: request, label: new requests }
+      - { from: lb, to: c, kind: request, label: new requests }
+      - { from: b, to: lb, kind: response, label: finishing up }
+    metrics: { healthy: 3 }
+    text: |
+      To deploy a new version, take one server at a time out of rotation. The load balancer stops sending it new requests but lets the ones in progress finish. That’s draining.
+
+      Then update it, check it’s healthy, put it back, and move on to the next. Users never hit a half-restarted server.
+    idea: Drain, update, check, return, one server at a time.
+
+  - id: sockets
+    label: Long connections
+    title: Connections that last for hours
+    text: |
+      Chat apps keep a WebSocket open for as long as the app is open. The load balancer picks a server when the connection starts, and it stays there.
+
+      So spreading new connections evenly matters, and when a server restarts, its users drop and reconnect, landing on other servers. Clients should reconnect with a short random wait, so they don’t all arrive at once.
+    idea: Long-lived connections stick to one server. Plan for reconnects.
+    quiz:
+      type: choice
+      question: A chat server with 50,000 open WebSockets restarts. What happens to them?
+      options:
+        - They drop, and the apps reconnect to other servers through the load balancer
+        - They move to another server without anyone noticing
+        - Every message ever sent to them is lost
+        - The load balancer keeps them open until it comes back
+      answer: 0
+      explain: A connection lives on one server. When it goes, the apps notice and reconnect; good designs save messages first, so nothing is lost.
+
+  - id: layers
+    label: Layer 4 or 7
+    title: How much it reads
+    flows:
+      - { from: lb, to: a, kind: request, label: /api/messages }
+      - { from: lb, to: c, kind: request, label: /images/cat.png }
+    text: |
+      A layer 4 balancer forwards network connections without reading them. It’s very fast.
+
+      A layer 7 balancer reads each HTTP request, so it can route by path (/api to one group, /images to another), add headers, and handle TLS so servers don’t have to.
+    idea: Layer 4 is faster; layer 7 is smarter.
+
+  - id: itself
+    label: The balancer itself
+    title: Isn’t it a single point of failure?
+    show: [users, lb, a, b, c]
+    focus: lb
+    text: |
+      Everything goes through the load balancer, so it had better not fail. Cloud load balancers aren’t one machine: they run on many, across several data centres, behind one name.
+
+      If you run your own, you run at least two, with DNS or a shared address in front.
+    idea: The front door has to be redundant too.
+
+  - id: recap
+    label: Recap
+    title: The front door
+    text: |
+      A load balancer gives many servers one address, spreads requests by a rule that fits the traffic, and uses health checks to skip servers that are down. Draining makes deploys invisible.
+
+      For long-lived connections, expect reconnects and spread them evenly.
+    idea: Spread the load, skip the dead, drain before you deploy.
+    quiz:
+      type: choice
+      question: What does a health check protect users from?
+      options:
+        - Being sent to a server that can’t answer
+        - Slow database queries
+        - Running too many servers
+        - Stale DNS answers
+      answer: 0
+      explain: Without health checks, the load balancer keeps sending a share of traffic to a dead server, and those users see errors.

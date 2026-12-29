@@ -1,0 +1,195 @@
+title: Caching, freshness and invalidation
+summary: Keep copies of hot data in memory, and decide how out of date they may be.
+minutes: 9
+level: Beginner
+challenge: social-feed
+
+learn:
+  - { text: How cache-aside reads work, at: aside }
+  - { text: What the hit rate does to database load, at: hitrate }
+  - { text: Trading freshness for load with expiry times, at: ttl }
+  - { text: Invalidating on writes without races, at: invalidate }
+  - { text: 'What not to cache, and what a stampede is', at: stampede }
+
+metrics:
+  - { id: latency, label: Read latency, unit: ms }
+  - { id: hit, label: Hit rate, unit: '%' }
+  - { id: dbload, label: Database reads, unit: /s }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  app: { icon: ecs, at: [1.4, 1], label: app server }
+  cache: { icon: redis, at: [2.9, 0.2], label: cache }
+  db: { icon: rds, at: [2.9, 1.8], label: database }
+
+steps:
+  - id: busy
+    label: Busy database
+    tag: Problem
+    title: The same reads, over and over
+    show: [users, app, db]
+    focus: db
+    flows:
+      - { from: app, to: db, kind: request, label: profile of user 42 }
+      - { from: db, to: app, kind: response, label: row }
+      - { from: app, to: db, kind: request, label: profile of user 42 }
+      - { from: db, to: app, kind: response, label: row }
+    metrics: { latency: 40, dbload: 10000 }
+    text: |
+      Your database answers 10,000 reads a second and is close to its limit. Looking closer, most reads are for the same few popular profiles and posts, asked for again and again.
+
+      Doing the same work repeatedly is what caches are for.
+    idea: When the same data is read far more than it changes, keep a copy close by.
+
+  - id: aside
+    label: Cache-aside
+    title: Check the cache first
+    show: [users, app, cache, db]
+    focus: cache
+    flows:
+      - { from: app, to: cache, kind: request, label: user 42? }
+      - { from: cache, to: app, kind: response, label: miss }
+      - { from: app, to: db, kind: request, label: profile of user 42 }
+      - { from: db, to: app, kind: response, label: row }
+      - { from: app, to: cache, kind: request, label: 'keep user 42, 5 min' }
+    text: |
+      The app asks the cache first. On a miss, it reads the database, then stores the answer in the cache with an expiry time.
+
+      This is cache-aside: the app decides what goes in, and the cache is just fast memory beside it.
+    idea: 'Cache-aside: try the cache, fall back to the database, then fill the cache.'
+
+  - id: hit
+    label: A hit
+    title: The next read is fast
+    flows:
+      - { from: app, to: cache, kind: request, label: user 42? }
+      - { from: cache, to: app, kind: response, label: hit }
+    metrics: { latency: 2 }
+    text: |
+      The next request for user 42 is found in memory in about a millisecond, and the database isn’t touched at all.
+    idea: A hit skips the slow part entirely.
+
+  - id: hitrate
+    label: Hit rate
+    title: How much the cache takes off
+    focus: db
+    metrics: { hit: 90, dbload: 1000 }
+    text: |
+      The hit rate is the share of reads the cache answers. At 90%, only 1 read in 10 reaches the database: 1,000 a second instead of 10,000.
+
+      Each step up matters more than it looks. Going from 90% to 99% cuts database reads by another ten times.
+    idea: Database load = reads × (1 − hit rate).
+    quiz:
+      type: predict
+      question: There are 10,000 reads a second and the cache hit rate is 95%. How many reach the database?
+      min: 0
+      max: 10000
+      step: 100
+      unit: reads/s
+      answer: 500
+      within: 100
+      explain: The 5% that miss go to the database. 10,000 × 0.05 = 500 a second.
+
+  - id: ttl
+    label: Freshness
+    title: Copies go out of date
+    focus: cache
+    text: |
+      A cached copy doesn’t change when the database does. Every entry gets an expiry time (a TTL): after it, the next read goes back to the database.
+
+      A long TTL means fewer database reads but older data. A short one means fresher data but more load. Choose per kind of data: a profile can be a minute old; an account balance can’t.
+    idea: The expiry time is a trade between freshness and load.
+    quiz:
+      type: choice
+      question: A product’s price changed, but some users still see the old price for a few minutes. What’s the likely cause?
+      options:
+        - The cached copy hasn’t expired yet
+        - The database lost the update
+        - The load balancer is sticky
+        - The users’ connections are slow
+      answer: 0
+      explain: The database has the new price, but the cache keeps serving the old copy until its TTL runs out, unless the write also clears it.
+
+  - id: invalidate
+    label: Invalidation
+    title: Clear the copy when the data changes
+    flows:
+      - { from: app, to: db, kind: request, label: update user 42 }
+      - { from: db, to: app, kind: response, label: done }
+      - { from: app, to: cache, kind: request, label: delete user 42 }
+    text: |
+      For data that must be fresh, the write clears the cache: update the database, then delete the cached copy. The next read misses and fetches the new value.
+
+      Delete rather than overwrite. Two writes racing to overwrite the cache can leave the older one there; a delete can’t.
+    idea: Update the database, then delete the cached copy.
+
+  - id: avoid
+    label: What not to cache
+    title: Some answers must be fresh every time
+    text: |
+      Don’t cache what must be checked on every request: a rate-limit check, a permission decision, a payment status. A cached answer skips the check.
+
+      Be careful with per-user data too. A cache key that forgets the user can show one person’s page to another.
+    idea: Cache what’s shared and safe to be slightly old. Never cache a check.
+    quiz:
+      type: choice
+      question: Which response should never be served from a cache?
+      options:
+        - A rate-limit check that has to count every request
+        - A product page
+        - A profile picture
+        - Yesterday’s most popular posts
+      answer: 0
+      explain: If the answer comes from a cache, the request is never counted, so callers get past the limit.
+
+  - id: stampede
+    label: Stampede
+    title: When a hot key expires
+    focus: db
+    flows:
+      - { from: app, to: db, kind: request, label: 'miss, miss, miss…' }
+      - { from: app, to: db, kind: request, label: 'miss, miss, miss…' }
+    text: |
+      A very popular entry expires, and in the next second a thousand requests all miss and hit the database at once. That’s a cache stampede.
+
+      Fixes: let only one request refill the entry while the others wait or get the old copy, and add a little randomness to expiry times so hot keys don’t all expire together.
+    idea: Refill hot keys once, and spread out expiry times.
+
+  - id: breaks
+    label: What breaks?
+    tag: Case
+    title: The cache goes down
+    focus: cache
+    text: |
+      A cache is fast memory, and memory can be lost. A good design treats the cache as optional: without it things get slower, not broken. But the database must be able to take the extra load.
+    idea: Design so losing the cache costs speed, not correctness.
+    quiz:
+      type: breaks
+      design: social-feed
+      question: In the social feed, the Redis cache of timelines goes down. What happens?
+      options:
+        - Timelines still load, but slower, as reads fall through to the database
+        - Every timeline comes back empty
+        - New posts are lost
+        - Nothing changes at all
+      answer: 0
+      explain: The timeline service falls back to the database. Feeds keep working, slower, while the database takes the full load.
+
+  - id: recap
+    label: Recap
+    title: Fast copies, with rules
+    text: |
+      Caches answer repeated reads from memory: try the cache, fall back to the database, fill the cache. The hit rate decides how much load they take off.
+
+      Every copy can be out of date, so choose expiry times per kind of data, delete copies on writes that must be fresh, and never cache a check.
+    idea: Cache shared, read-heavy data; decide how stale it may be.
+    quiz:
+      type: choice
+      question: What does a cache trade for speed?
+      options:
+        - Freshness, because copies can be briefly out of date
+        - The database’s durability
+        - Security, always
+        - Nothing at all
+      answer: 0
+      explain: The database stays the source of truth. The cost is that a copy may lag behind it, which you control with expiry and invalidation.

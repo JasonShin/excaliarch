@@ -1,0 +1,167 @@
+title: Content delivery networks
+summary: Copies of your files in data centres near your users, so distance stops mattering.
+minutes: 8
+level: Beginner
+challenge: video
+
+learn:
+  - { text: How edge locations cut round trips, at: edge }
+  - { text: How a CDN shields the origin, at: offload }
+  - { text: Naming files so they can be cached forever, at: versions }
+  - { text: What a CDN does for pages that aren’t files, at: dynamic }
+  - { text: Why the CDN is part of your front door, at: breaks }
+
+metrics:
+  - { id: latency, label: Sydney round trip, unit: ms }
+  - { id: origin, label: Origin fetches per segment, unit: fetches }
+
+nodes:
+  syd: { icon: client, at: [0, 0], label: viewer in Sydney }
+  lon: { icon: client, at: [0, 2], label: viewer in London }
+  edgeS: { icon: cloudfront, at: [1.5, 0], label: 'edge: Sydney' }
+  edgeL: { icon: cloudfront, at: [1.5, 2], label: 'edge: London' }
+  origin: { icon: s3, at: [3.2, 1], label: origin in Dublin }
+
+steps:
+  - id: far
+    label: Far away
+    tag: Problem
+    title: Every segment crosses the world
+    show: [syd, lon, origin]
+    focus: syd
+    flows:
+      - { from: syd, to: origin, kind: request, label: segment 1 }
+      - { from: origin, to: syd, kind: response, label: segment 1 }
+    metrics: { latency: 300 }
+    text: |
+      Your videos are stored in Dublin. A viewer in Sydney asks for each few seconds of video separately, and every request takes a 300 ms round trip.
+
+      Playback starts late and stalls whenever the connection wobbles. London viewers are fine; distance is the problem.
+    idea: Distance adds a round trip’s worth of delay to every request.
+
+  - id: edge
+    label: Edges
+    title: Copies near the viewer
+    show: [syd, lon, edgeS, edgeL, origin]
+    focus: edgeS
+    flows:
+      - { from: syd, to: edgeS, kind: request, label: segment 1 }
+      - { from: edgeS, to: origin, kind: request, label: 'miss: fetch it once' }
+      - { from: origin, to: edgeS, kind: response, label: segment 1 }
+      - { from: edgeS, to: syd, kind: response, label: segment 1 }
+    text: |
+      A CDN runs servers, called edges, in hundreds of cities. Viewers are sent to the nearest one.
+
+      The first time Sydney’s edge is asked for a segment, it fetches it from the origin and keeps a copy.
+    idea: A CDN is a cache spread across the world, in front of your origin.
+
+  - id: hit
+    label: A hit
+    title: The next viewer is close
+    focus: edgeS
+    flows:
+      - { from: syd, to: edgeS, kind: request, label: segment 1 }
+      - { from: edgeS, to: syd, kind: response, label: hit }
+    metrics: { latency: 20 }
+    text: |
+      The next viewer in Sydney gets the segment straight from the edge, 20 ms away instead of 300. Playback starts quickly and stays smooth.
+    idea: Popular files are served from a nearby edge, not the origin.
+
+  - id: offload
+    label: Offload
+    title: The origin barely notices
+    focus: origin
+    metrics: { origin: 300 }
+    text: |
+      Each edge fetches each segment once, then serves it to everyone nearby. A million viewers of a new video become a few hundred requests to the origin.
+
+      That shields your storage and servers from launch-day crowds, and cuts what you pay to send data out of your cloud.
+    idea: A CDN turns millions of requests into one per edge.
+    quiz:
+      type: predict
+      question: A million people watch the same new video. The CDN has 300 edge locations, and each fetches each segment once. About how many times does the origin serve each segment?
+      min: 0
+      max: 1000
+      step: 10
+      unit: times
+      answer: 300
+      within: 10
+      explain: Once per edge, so 300, however many viewers there are. Some CDNs add a middle tier so even fewer requests reach the origin.
+
+  - id: versions
+    label: File names
+    title: Cache forever, change the name
+    text: |
+      Edges keep files until they expire. Change app.js in place and some viewers get the old one for hours.
+
+      The fix is to put a fingerprint of the content in the name, like app.3f2a9c.js, and cache it forever. A new build has a new name, so there’s nothing stale to wait for.
+    idea: Name files by their content, and they can be cached forever.
+    quiz:
+      type: choice
+      question: You deploy a new app.js, but some users still get the old one. What’s the best fix?
+      options:
+        - Give each build a new file name, like app.3f2a9c.js
+        - Turn the CDN off
+        - Set every file to expire after one second
+        - Ask users to clear their browser cache
+      answer: 0
+      explain: A new name is a new file, so every edge fetches it fresh, and old versions can stay cached safely.
+
+  - id: dynamic
+    label: Pages and APIs
+    title: Not just files
+    flows:
+      - { from: lon, to: edgeL, kind: handshake, label: TLS handshake }
+      - { from: edgeL, to: lon, kind: handshake, label: keys }
+      - { from: edgeL, to: origin, kind: request, label: GET /api/feed }
+    text: |
+      Pages that change per user can still go through a CDN. The connection and TLS handshake happen with the nearby edge, which saves round trips, and the edge keeps a warm connection to the origin.
+
+      Shared pages can be cached for a few seconds; personal ones pass through.
+    idea: Even uncachable requests are faster when the handshake is local.
+
+  - id: shield
+    label: Protection
+    title: A big front door
+    focus: edgeL
+    text: |
+      A CDN has far more capacity than your servers, spread across the world. It absorbs floods of traffic, and rules at the edge can block bad requests before they cross an ocean.
+    idea: The edge is also your first line of defence.
+
+  - id: breaks
+    label: What breaks?
+    tag: Case
+    title: When the front door is the only door
+    text: |
+      If every request enters through the CDN, the CDN is part of your system’s availability, not just its speed.
+    idea: Anything every request passes through is part of your uptime.
+    quiz:
+      type: breaks
+      design: short-links
+      question: In the URL shortener, every request enters through CloudFront. If CloudFront were down, what would happen?
+      options:
+        - Redirects stop working, because there’s no other way in
+        - Redirects keep working, just slower
+        - Only new links fail
+        - Nothing, because the database answers users directly
+      answer: 0
+      explain: CloudFront is the only path to the link service. Big CDNs run hundreds of locations, so this is rare, but some teams keep a backup DNS route straight to the origin.
+
+  - id: recap
+    label: Recap
+    title: Close to everyone
+    text: |
+      A CDN keeps copies of your files in edges near users: short round trips for them, few requests for your origin. Name files by content so they can be cached forever, and send even dynamic traffic through it for faster handshakes.
+
+      Because everything passes through it, it’s part of your front door.
+    idea: Put content near users, and the world gets smaller.
+    quiz:
+      type: choice
+      question: What does a CDN improve most for a viewer far from your origin?
+      options:
+        - Round trips are short, to a nearby edge
+        - Database queries get faster
+        - Uploads can be bigger
+        - Logins are more secure
+      answer: 0
+      explain: Most of their wait was distance. An edge nearby cuts each round trip from hundreds of milliseconds to tens.
