@@ -1,0 +1,110 @@
+title: Testing strategies for system changes
+summary: Catch problems before users do, with the right mix of fast small tests and slower realistic ones.
+minutes: 7
+level: Beginner
+challenge: rate-limiter
+
+learn:
+  - { text: The testing pyramid, at: pyramid }
+  - { text: Contract tests between services, at: contracts }
+  - { text: Load tests before big days, at: load }
+  - { text: Testing in production safely, at: prod }
+
+nodes:
+  dev: { icon: client, at: [0, 1], label: engineer }
+  ci: { icon: lambda, at: [1.5, 1], label: test runner }
+  svcA: { icon: ecs, at: [3, -0.2], label: orders }
+  svcB: { icon: ecs, at: [3, 2.2], label: billing }
+  load: { icon: client, at: [4.4, 1], label: load generator }
+
+steps:
+  - id: fear
+    label: The fear
+    tag: Problem
+    title: Every change might break something
+    show: [dev, ci]
+    text: |
+      Without tests, every deploy is a gamble, so teams deploy rarely, in big risky batches. With good tests, changes are small, frequent and boring.
+    idea: Tests make change cheap and safe.
+
+  - id: pyramid
+    label: The pyramid
+    title: Many small, few big
+    focus: ci
+    flows:
+      - { from: dev, to: ci, kind: request, label: push change }
+      - { from: ci, to: dev, kind: response, label: '1,200 unit tests pass in 40 s' }
+    text: |
+      Unit tests check one piece of logic in milliseconds; have lots. Integration tests check a service with its real database or queue; have some. End-to-end tests drive the whole system like a user; have a few, for the most important journeys.
+
+      Small tests are fast and pinpoint failures. Big tests catch wiring problems but are slow and flaky.
+    idea: Many fast unit tests, fewer integration tests, a handful of end-to-end tests.
+    quiz:
+      type: choice
+      question: Which kind of test should you have the most of?
+      options:
+        - Unit tests
+        - End-to-end tests through the whole system
+        - Manual testing before each release
+        - Load tests
+      answer: 0
+      explain: Unit tests run in milliseconds and point straight at the broken piece, so you can afford thousands and run them on every change.
+
+  - id: contracts
+    label: Contracts
+    title: Services agreeing on their API
+    show: [dev, ci, svcA, svcB]
+    flows:
+      - { from: svcA, to: svcB, kind: request, label: 'POST /charges {amount, currency}' }
+      - { from: ci, to: svcB, kind: request, label: 'still accepts what orders sends?' }
+    text: |
+      Orders calls billing. If billing renames a field, orders breaks in production, though both services’ own tests pass. Contract tests record what each consumer sends and expects, and check every billing change against them.
+    idea: Contract tests catch one service breaking another before deploy.
+
+  - id: load
+    label: Load tests
+    title: Will it hold on launch day?
+    show: [dev, ci, svcA, svcB, load]
+    focus: load
+    flows:
+      - { from: load, to: svcA, kind: request, label: '20,000 req/s' }
+      - { from: load, to: svcA, kind: request, label: '20,000 req/s' }
+    text: |
+      Functional tests say it works; load tests say it works at scale. Before a launch, replay realistic traffic at two or three times the expected peak against a production-like environment, and watch latency, errors and the database.
+
+      They find the bottleneck you’d otherwise meet live.
+    idea: Load test at a multiple of expected peak, before the big day.
+    quiz:
+      type: predict
+      question: You expect a peak of 8,000 requests a second and test at 2.5 times that. What rate should the load test reach?
+      min: 0
+      max: 40000
+      step: 1000
+      unit: req/s
+      answer: 20000
+      within: 0
+      explain: 8,000 × 2.5 = 20,000 a second. The margin covers surprises, like a feature going viral.
+
+  - id: prod
+    label: In production
+    title: Some things only production shows
+    text: |
+      Real traffic finds cases no test imagined. Reduce the risk: release behind feature flags to a few users first, compare the new version’s errors with the old (canaries, next lesson), and keep synthetic checks probing key journeys around the clock.
+    idea: Test before deploy, and keep checking safely after.
+
+  - id: recap
+    label: Recap
+    title: Confidence to change
+    text: |
+      Lots of unit tests, some integration tests, a few end-to-end journeys. Contract tests between services, load tests before big days, and careful checks in production.
+    idea: Tests are what let you ship often without fear.
+    quiz:
+      type: choice
+      question: Billing’s own tests pass, but its change breaks orders in production. What would have caught it?
+      options:
+        - A contract test with what orders sends and expects
+        - More unit tests in billing alone
+        - A bigger server for orders
+        - A longer timeout
+      answer: 0
+      explain: The break was between services. A contract test checks billing against the requests orders actually makes.

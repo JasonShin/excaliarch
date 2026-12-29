@@ -1,0 +1,125 @@
+title: CI/CD and safer deployments
+summary: Turn every change into a small, automatic, reversible release.
+minutes: 7
+level: Beginner
+challenge: short-links
+
+learn:
+  - { text: What continuous integration checks, at: ci }
+  - { text: Building once and promoting the same artefact, at: artefact }
+  - { text: Canary releases, at: canary }
+  - { text: Rolling back fast, at: rollback }
+  - { text: Changing databases safely, at: migrations }
+
+metrics:
+  - { id: share, label: Traffic on new version, unit: '%' }
+
+nodes:
+  dev: { icon: client, at: [0, 1], label: engineer }
+  ci: { icon: lambda, at: [1.4, 1], label: pipeline }
+  lb: { icon: alb, at: [2.8, 1], label: load balancer }
+  old: { icon: ecs, at: [4.2, -0.2], label: version 41 }
+  new: { icon: ecs, at: [4.2, 2.2], label: version 42 }
+
+steps:
+  - id: manual
+    label: By hand
+    tag: Problem
+    title: Friday-night deploys
+    show: [dev, old]
+    text: |
+      Deploys done by hand, once a month, with a checklist: dozens of changes at once, steps forgotten, and when something breaks, nobody knows which change did it.
+    idea: Big, manual releases are risky and hard to debug.
+
+  - id: ci
+    label: CI
+    title: Every change, checked automatically
+    show: [dev, ci, old]
+    focus: ci
+    flows:
+      - { from: dev, to: ci, kind: request, label: push }
+      - { from: ci, to: dev, kind: response, label: 'build ✓ tests ✓ lint ✓' }
+    text: |
+      Continuous integration builds and tests every change as soon as it’s pushed. Problems show up in minutes, next to the change that caused them, while it’s fresh in someone’s mind.
+    idea: Check every change automatically, minutes after it’s made.
+
+  - id: artefact
+    label: Build once
+    title: One artefact, promoted
+    text: |
+      The pipeline builds one artefact (say, a container image) and promotes that exact artefact through test, staging and production. Configuration differs per environment; the code doesn’t.
+
+      What you tested is exactly what you ship.
+    idea: Build once, promote the same artefact everywhere.
+
+  - id: canary
+    label: Canary
+    title: Try it on a few users first
+    show: [dev, ci, lb, old, new]
+    focus: new
+    flows:
+      - { from: lb, to: old, kind: request, label: 95% of traffic }
+      - { from: lb, to: new, kind: request, label: 5% of traffic }
+    metrics: { share: 5 }
+    text: |
+      Send 5% of traffic to the new version and compare its error rate and latency with the old one. If it looks healthy, widen to 25%, 50%, then all. If not, only a few users saw the problem.
+    idea: Canary releases expose a change to a small slice first.
+    quiz:
+      type: predict
+      question: A canary gets 5% of 40,000 requests a minute. If it has a bug failing every request, how many failures a minute do users see?
+      min: 0
+      max: 40000
+      step: 100
+      unit: requests
+      answer: 2000
+      within: 0
+      explain: 5% of 40,000 is 2,000. Without a canary, all 40,000 would fail.
+
+  - id: rollback
+    label: Roll back
+    title: Undo in seconds
+    focus: lb
+    flows:
+      - { from: lb, to: old, kind: request, label: 100% of traffic }
+    metrics: { share: 0 }
+    text: |
+      The canary’s errors rise. The pipeline, or a person, sends all traffic back to version 41. Because the old version is still running, rollback takes seconds.
+
+      Automate it: if the canary’s error rate passes a threshold, roll back without waiting for anyone.
+    idea: Keep the old version ready, and make rollback one step.
+
+  - id: migrations
+    label: Databases
+    title: Change the schema in steps
+    text: |
+      Code can roll back; data changes often can’t. So change schemas in compatible steps: add the new column, deploy code that writes both, backfill, switch reads, then remove the old column later.
+
+      At every point, both the old and new code work, so rollback stays safe.
+    idea: Make database changes in backward-compatible steps.
+    quiz:
+      type: choice
+      question: You want to rename a column. What’s the safe approach?
+      options:
+        - Add the new column, write to both, backfill, switch reads, drop the old one later
+        - Rename it in place during the deploy
+        - Drop the old column first, then add the new one
+        - Stop the site, rename it, and restart
+      answer: 0
+      explain: Each step keeps old and new code working, so you can roll back the code at any point without breaking on the schema.
+
+  - id: recap
+    label: Recap
+    title: Small, safe, often
+    text: |
+      CI checks every change. One artefact is promoted everywhere. Canaries expose changes to a few users first, rollbacks take seconds, and schema changes go in compatible steps.
+    idea: Ship small changes often, and make every one easy to undo.
+    quiz:
+      type: choice
+      question: Why do frequent small deploys tend to be safer than rare big ones?
+      options:
+        - Each carries little change, so problems are rare, small and easy to trace
+        - Servers prefer small deploys
+        - Big deploys can’t be tested
+        - Small deploys skip testing
+      answer: 0
+      explain: With one small change per deploy, a problem points straight at its cause and is quick to roll back.
