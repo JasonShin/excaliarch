@@ -574,36 +574,55 @@ function checkDrawingFile(text) {
   return errors.length ? { errors } : { els };
 }
 var LINK = "#file=";
-async function toDrawingLink(els, origin = "https://www.excaliarch.com") {
-  const packed = await new Response(
-    new Blob([JSON.stringify(els)]).stream().pipeThrough(new CompressionStream("deflate-raw"))
-  ).arrayBuffer();
+var b64 = (bytes) => {
   let bin = "";
-  for (const b of new Uint8Array(packed)) bin += String.fromCharCode(b);
-  return `${origin}/${LINK}${btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+  for (const b of new Uint8Array(bytes)) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+var unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+var pack = (els) => new Response(new Blob([JSON.stringify(els)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+async function unpack(bytes) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts = [];
+  let size = 0;
+  for (let r = await reader.read(); !r.done; r = await reader.read()) {
+    size += r.value.length;
+    if (size > MAX_FILE_BYTES) {
+      await reader.cancel();
+      return { errors: [`the drawing in this link is ${tooBig}`] };
+    }
+    parts.push(r.value);
+  }
+  return checkDrawingFile(await new Blob(parts).text());
+}
+async function toDrawingLink(els, origin = "https://www.excaliarch.com") {
+  return `${origin}/${LINK}${b64(await pack(els))}`;
 }
 async function fromDrawingLink(hash) {
   if (!hash.startsWith(LINK)) return null;
   try {
-    const bin = atob(hash.slice(LINK.length).replace(/-/g, "+").replace(/_/g, "/"));
-    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-    const parts = [];
-    let size = 0;
-    for (let r = await reader.read(); !r.done; r = await reader.read()) {
-      size += r.value.length;
-      if (size > MAX_FILE_BYTES) {
-        await reader.cancel();
-        return { errors: [`the drawing in this link is ${tooBig}`] };
-      }
-      parts.push(r.value);
-    }
-    const text = await new Blob(parts).text();
-    return checkDrawingFile(text);
+    return await unpack(unb64(hash.slice(LINK.length)));
   } catch {
     return { errors: ["the link is damaged: copy the whole link"] };
   }
 }
+async function sealDrawing(els) {
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 128 }, true, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, await pack(els));
+  return { box: { v: 1, iv: b64(iv), data: b64(data) }, key: b64(await crypto.subtle.exportKey("raw", key)) };
+}
+async function openSealed(box, key) {
+  if (!key) return { errors: ["this link is missing its key: copy the whole link, including the part after #"] };
+  try {
+    const k = await crypto.subtle.importKey("raw", unb64(key), "AES-GCM", false, ["decrypt"]);
+    const iv = unb64(box.iv);
+    return await unpack(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, k, unb64(box.data)));
+  } catch {
+    return { errors: ["the link is damaged: copy the whole link"] };
+  }
+}
+var keyFromHash = (hash) => hash.match(/^#k=([\w-]+)$/)?.[1] ?? "";
 function outlineDrawing(els) {
   const label = (e) => {
     if (!e) return "?";
@@ -719,14 +738,16 @@ ${outlineDrawing(result.els)}`);
 }
 if (cmd === "link") console.log(local ? await toDrawingLink(result.els, SITE) : await shortLink(result.els));
 async function shortLink(els) {
+  const sealed = await sealDrawing(els);
   try {
     const res = await fetch(`${SITE}/api/shares`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ els })
+      // Encrypted here: the site stores only ciphertext, and the key stays in the link's hash.
+      body: JSON.stringify({ box: sealed.box })
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.id) return `${SITE}/o/${body.id}`;
+    if (res.ok && body.id) return `${SITE}/o/${body.id}#k=${sealed.key}`;
     console.error(`Couldn\u2019t make a short link (${body.message ?? res.status}); here is a long one instead.`);
   } catch (err) {
     console.error(`Couldn\u2019t reach ${SITE} (${err.message}); here is a long link instead.`);
@@ -753,8 +774,8 @@ async function pull(from) {
     const res = await fetch(`${SITE}/api/shares/${id}`);
     if (res.status === 404) return { errors: ["no drawing has that link: check it was copied whole"] };
     if (!res.ok) return { errors: [`${url.origin} answered ${res.status}`] };
-    const { els } = await res.json();
-    return checkDrawingFile(JSON.stringify(els));
+    const got = await res.json();
+    return got.box ? openSealed(got.box, keyFromHash(url.hash)) : checkDrawingFile(JSON.stringify(got.els));
   } catch (err) {
     return { errors: [`couldn\u2019t reach ${url.origin}: ${err.message}`] };
   }
