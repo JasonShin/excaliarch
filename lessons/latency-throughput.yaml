@@ -1,0 +1,199 @@
+title: Request latency and system throughput
+summary: How long one request takes, how many you can serve, and why the two pull against each other.
+minutes: 9
+level: Beginner
+challenge: short-links
+
+learn:
+  - { text: The difference between latency and throughput, at: throughput }
+  - { text: 'Little’s law: requests in flight', at: little }
+  - { text: Why latency climbs long before a server is full, at: queue }
+  - { text: 'Percentiles, and why the slow tail matters', at: tail }
+  - { text: How caches cut both latency and load, at: cache }
+
+metrics:
+  - { id: latency, label: Latency, unit: ms }
+  - { id: rps, label: Throughput, unit: req/s }
+  - { id: busy, label: In flight, unit: requests }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  lb: { icon: alb, at: [1.2, 1], label: load balancer }
+  app: { icon: ecs, at: [2.4, 1], label: app server }
+  cache: { icon: redis, at: [3.6, 0.2], label: cache }
+  db: { icon: rds, at: [3.6, 1.8], label: database }
+
+steps:
+  - id: two
+    label: Two numbers
+    tag: Problem
+    title: Fast for one, slow for many
+    show: [users, app]
+    text: |
+      Your app answers in 50 ms when you try it alone. On launch day, with thousands of people on it, the same page takes seconds.
+
+      Nothing in the code changed. What changed is how many requests arrive at once.
+    idea: Latency is how long one request takes. Throughput is how many requests you finish per second.
+
+  - id: latency
+    label: Latency
+    title: One request, timed
+    focus: app
+    flows:
+      - { from: users, to: app, kind: request, label: GET /feed }
+      - { from: app, to: users, kind: response, label: 'feed, 50 ms' }
+    metrics: { latency: 50 }
+    text: |
+      Latency is measured from the user’s side: from sending the request to having the answer. It includes the network, any waiting, and the work itself.
+
+      Here it’s 50 ms, of which the server spends 20 ms working.
+    idea: Users feel latency. They never see your throughput.
+
+  - id: throughput
+    label: Throughput
+    title: How many per second
+    focus: app
+    flows:
+      - { from: users, to: app, kind: request, label: request 1 }
+      - { from: users, to: app, kind: request, label: request 2 }
+      - { from: app, to: users, kind: response, label: answer 1 }
+      - { from: app, to: users, kind: response, label: answer 2 }
+    metrics: { rps: 200 }
+    text: |
+      The server runs 4 workers, and each request keeps a worker busy for 20 ms. So each worker finishes 50 requests a second, and the server 200.
+
+      That’s its throughput ceiling. Send more than 200 a second and something has to give.
+    idea: Throughput = workers ÷ time per request.
+
+  - id: little
+    label: In flight
+    title: Requests in flight
+    metrics: { busy: 10 }
+    text: |
+      At 200 requests a second, each taking 50 ms from the user’s side, how many are in progress at any moment? 200 × 0.05 = 10.
+
+      This is Little’s law: in flight = throughput × latency. It tells you how many connections, threads or memory slots you need.
+    idea: In flight = throughput × latency.
+    quiz:
+      type: predict
+      question: A service handles 1,000 requests a second, each taking 200 ms. How many are in flight at once?
+      min: 0
+      max: 1000
+      step: 10
+      unit: requests
+      answer: 200
+      within: 10
+      explain: 1,000 × 0.2 s = 200. If the service only has 100 threads, half the requests wait in a queue.
+
+  - id: queue
+    label: Queueing
+    title: Busy servers make queues
+    focus: app
+    flows:
+      - { from: users, to: app, kind: request, label: waits in queue }
+      - { from: users, to: app, kind: request, label: waits in queue }
+      - { from: app, to: users, kind: response, label: 'answer, 500 ms' }
+    metrics: { latency: 500, rps: 190 }
+    text: |
+      Traffic grows to 190 requests a second: 95% of the ceiling. Requests now often arrive while every worker is busy, so they wait in a queue.
+
+      At half busy the waits are tiny. Near full, they grow sharply, and at 100% the queue grows without end. Latency here has gone from 50 ms to 500 ms while throughput barely moved.
+    idea: Latency climbs steeply long before a server is 100% busy. Keep headroom.
+    quiz:
+      type: choice
+      question: The server is 95% busy and latency is climbing. What helps most?
+      options:
+        - Add servers, so each one is less busy
+        - Retry slow requests straight away
+        - Raise the timeout
+        - Log every request in more detail
+      answer: 0
+      explain: More servers lower how busy each one is, which shrinks the queue. Instant retries add even more load.
+
+  - id: scale
+    label: Scale out
+    title: More servers, more throughput
+    show: [users, lb, app]
+    focus: lb
+    flows:
+      - { from: users, to: lb, kind: request, label: requests }
+      - { from: lb, to: app, kind: request, label: spread over servers }
+    metrics: { latency: 50, rps: 400 }
+    text: |
+      Put a load balancer in front and run two servers instead of one. The ceiling doubles to 400 a second, each server is under half busy, and the queue disappears.
+
+      Notice that a single request is no faster than before: 50 ms. Adding servers raises throughput, not the speed of one request.
+    idea: Scaling out raises throughput. It doesn’t make one request faster.
+
+  - id: cache
+    label: Cache
+    title: Skip the slow part
+    show: [users, lb, app, cache, db]
+    focus: cache
+    flows:
+      - { from: app, to: cache, kind: request, label: feed for user 42? }
+      - { from: cache, to: app, kind: response, label: hit }
+    metrics: { latency: 20, rps: 1000 }
+    text: |
+      Most of the server’s 20 ms went on a database query. Keep the answer in an in-memory cache, and a hit takes under a millisecond.
+
+      Each request now holds a worker for much less time, so the same servers finish far more of them. A cache helps both numbers at once.
+    idea: Cutting work per request improves latency and throughput together.
+
+  - id: tail
+    label: The slow tail
+    title: Averages hide the slow ones
+    text: |
+      Latency isn’t one number. Half of requests might take under 20 ms (the median, or p50) while 1 in 100 takes 800 ms (the p99).
+
+      That 1% matters more than it sounds. A page that makes many calls waits for the slowest one, so most page loads can hit the tail.
+    idea: Track p99, not the average. Pages that fan out feel the tail.
+    quiz:
+      type: predict
+      question: A page makes 50 backend calls. Each has a 1% chance of being slow. About what share of page loads hit at least one slow call?
+      min: 0
+      max: 100
+      step: 1
+      unit: '%'
+      answer: 39
+      within: 5
+      explain: The chance none are slow is 0.99⁵⁰ ≈ 61%, so about 39% of pages hit the slow tail.
+
+  - id: breaks
+    label: What breaks?
+    tag: Case
+    title: The cache goes down
+    focus: cache
+    text: |
+      A cache makes things fast, but it’s also a part that can fail. What happens then depends on the design around it.
+    idea: Ask what happens when each part fails, before it does.
+    quiz:
+      type: breaks
+      design: short-links
+      question: In the URL shortener, the Redis cache of hot links goes down. What happens?
+      options:
+        - Every redirect fails
+        - Redirects still work, but slow down as every lookup falls through to DynamoDB
+        - Nothing changes
+        - New links can’t be created
+      answer: 1
+      explain: The link service reads the cache first, then falls back to DynamoDB. Redirects keep working, just slower, and the database takes the full load.
+
+  - id: recap
+    label: Recap
+    title: Two numbers, kept apart
+    text: |
+      Latency is what each user waits. Throughput is how much the system finishes. Little’s law links them, and queues make latency explode as servers fill up.
+
+      Scale out for throughput, cut work per request for both, and watch the slow tail.
+    idea: Keep headroom, cut work per request, and measure p99.
+    quiz:
+      type: choice
+      question: You double the servers behind the load balancer. What changes most?
+      options:
+        - Throughput doubles; one request takes about as long as before
+        - Each request takes half as long
+        - Both halve
+        - Neither changes
+      answer: 0
+      explain: More servers serve more requests at once. A single request still does the same work, so it takes about the same time, unless the servers were queueing before.

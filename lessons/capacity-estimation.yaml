@@ -1,0 +1,161 @@
+title: Capacity estimation
+summary: Size a system on the back of an envelope before drawing a single box.
+minutes: 8
+level: Beginner
+challenge: chat
+
+learn:
+  - { text: Turning daily numbers into per-second rates, at: rate }
+  - { text: 'Planning for the peak, not the average', at: peak }
+  - { text: Reading the read-to-write ratio, at: ratio }
+  - { text: Estimating storage and bandwidth, at: bandwidth }
+  - { text: Working out how many servers you need, at: servers }
+
+metrics:
+  - { id: reads, label: Photo views, unit: /s }
+  - { id: uploads, label: Uploads, unit: /s }
+  - { id: storage, label: New storage, unit: TB/day }
+  - { id: servers, label: App servers, unit: servers }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: 10M people a day }
+  cdn: { icon: cloudfront, at: [1.2, 0], label: CDN }
+  api: { icon: apigw, at: [1.2, 2], label: API }
+  app: { icon: ecs, at: [2.4, 2], label: app servers }
+  files: { icon: s3, at: [2.4, 0], label: photo files }
+  db: { icon: dynamo, at: [3.6, 1], label: photo details }
+
+steps:
+  - id: size
+    label: How big?
+    tag: Problem
+    title: How big does it need to be?
+    show: [users]
+    text: |
+      You’re designing a photo-sharing app. 10 million people use it each day. Each views about 50 photos and uploads 2.
+
+      Is that one server or a thousand? You can’t choose a design until you know, and you can find out with a few lines of arithmetic.
+    idea: Estimate first. The numbers decide the design.
+
+  - id: rate
+    label: Per second
+    title: From a day to a second
+    show: [users, cdn, files]
+    flows:
+      - { from: users, to: cdn, kind: request, label: view photo }
+      - { from: cdn, to: users, kind: response, label: photo }
+    metrics: { reads: 5000 }
+    text: |
+      Servers are sized per second, but products are described per day. A day has 86,400 seconds; round it to 100,000 for easy maths.
+
+      Views: 10M people × 50 = 500M a day. 500M ÷ 100,000 ≈ 5,000 views a second.
+    idea: 'Per second ≈ per day ÷ 100,000. Round hard: you want the size, not the decimals.'
+    quiz:
+      type: predict
+      question: 10 million people each upload 2 photos a day. About how many uploads a second is that?
+      min: 0
+      max: 1000
+      step: 10
+      unit: uploads/s
+      answer: 200
+      within: 40
+      explain: 20M a day ÷ 100,000 ≈ 200 a second. With the exact 86,400 seconds it’s 231. Either is the right size.
+
+  - id: peak
+    label: Peak
+    title: Plan for the busy hour
+    show: [users, cdn, files, api, app]
+    flows:
+      - { from: users, to: api, kind: request, label: upload }
+    metrics: { uploads: 600, reads: 15000 }
+    text: |
+      Traffic isn’t flat. Evenings can bring two or three times the daily average, and a big event more.
+
+      Plan for the peak: about 15,000 views and 600 uploads a second at 3×. A system sized for the average falls over every evening.
+    idea: Size for the peak, often 2 to 3× the average, then add headroom.
+
+  - id: ratio
+    label: Reads vs writes
+    title: Mostly reads
+    text: |
+      Each person views 50 photos and uploads 2: 25 reads for every write.
+
+      A read-heavy system wants caching. Copies near users (a CDN) answer most views, so the origin sees a fraction of them. A write-heavy one would instead push you towards queues and stores that spread writes.
+    idea: 'The read-to-write ratio tells you where to spend: caches for reads, partitioning for writes.'
+    quiz:
+      type: choice
+      question: Reads outnumber writes 25 to 1. Which part pays off most?
+      options:
+        - A CDN and caches in front of the photos
+        - A bigger write queue
+        - A second database for uploads
+        - Faster upload servers
+      answer: 0
+      explain: Most traffic is views of the same popular photos. Serving them from caches near users takes the bulk of the load away.
+
+  - id: storage
+    label: Storage
+    title: How much disk
+    show: [users, cdn, files, api, app, db]
+    focus: files
+    flows:
+      - { from: app, to: files, kind: request, label: save 1 MB photo }
+      - { from: app, to: db, kind: request, label: save details }
+    metrics: { storage: 20 }
+    text: |
+      Say a photo is 1 MB after compression. 20M uploads a day × 1 MB = 20 TB a day, which is about 7 PB a year.
+
+      The details (who, when, caption) are tiny next to that: maybe 1 KB each, 20 GB a day. So files go in object storage, and details in a database.
+    idea: Storage = items a day × size × how long you keep them.
+
+  - id: bandwidth
+    label: Bandwidth
+    title: How much network
+    focus: cdn
+    flows:
+      - { from: cdn, to: users, kind: response, label: '15,000 photos/s' }
+    text: |
+      At the peak, 15,000 views a second × 1 MB = 15 GB a second leaving your servers. That’s far more than a few servers can send.
+
+      This is why photos go out through a CDN: its many locations share that traffic, and your servers only fill its caches.
+    idea: Bandwidth = requests a second × size. Big numbers here point to a CDN.
+
+  - id: servers
+    label: Servers
+    title: How many servers
+    focus: app
+    text: |
+      Views come from the CDN, so the app servers handle uploads and page data. Say that’s 3,000 requests a second at the peak, and one server handles 500 comfortably.
+
+      That’s 6 servers, plus spares so that losing one isn’t an outage.
+    idea: Servers = peak requests ÷ what one server handles safely, plus spares.
+    quiz:
+      type: predict
+      question: At the peak the app servers get 3,000 requests a second. Each server handles 500 at a safe load. How many do you need, before spares?
+      min: 0
+      max: 30
+      step: 1
+      unit: servers
+      answer: 6
+      within: 0
+      explain: 3,000 ÷ 500 = 6. Then add at least one or two spares, so a failure or a deploy doesn’t overload the rest.
+    metrics: { servers: 6 }
+
+  - id: recap
+    label: Recap
+    title: The envelope
+    text: |
+      Daily numbers ÷ 100,000 for per second. Multiply by 2 to 3 for the peak. Check the read-to-write ratio. Storage is count × size × time; bandwidth is rate × size.
+
+      None of these need to be exact. They need to be the right size, so the design fits the load.
+    idea: Right size beats exact. Ten times off changes the design; ten per cent doesn’t.
+    quiz:
+      type: choice
+      question: Why estimate before drawing the design?
+      options:
+        - The numbers decide which parts you need, like a CDN, caches or partitioning
+        - Interviewers want exact figures
+        - It replaces load testing
+        - It tells you which cloud to use
+      answer: 0
+      explain: 'A few thousand requests a second and a few million are different designs. Estimates tell you which one you’re building.'

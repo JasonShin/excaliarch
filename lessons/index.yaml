@@ -1,0 +1,70 @@
+# The course on /courses: modules in order, and each lesson's id and title.
+# A lesson with a file here (<id>.yaml) is playable; the rest show as coming soon.
+modules:
+  - id: core
+    title: Core concepts
+    lessons:
+      - { id: request-lifecycle, title: The web request lifecycle }
+      - { id: latency-throughput, title: Request latency and system throughput }
+      - { id: capacity-estimation, title: Capacity estimation }
+  - id: scaling
+    title: System scaling
+    lessons:
+      - { id: scale-up-out, title: Scaling up vs scaling out }
+      - { id: load-balancing, title: Load balancing and health checks }
+      - { id: stateless, title: Stateless services and shared state }
+      - { id: caching, title: Caching, freshness and invalidation }
+      - { id: cdn, title: Content delivery networks }
+  - id: data
+    title: Data systems
+    lessons:
+      - { id: sql-nosql, title: Choosing SQL and NoSQL databases }
+      - { id: indexes, title: Database indexes }
+      - { id: storage-engines, title: Storage engines and write paths }
+      - { id: replication, title: Replication and failover }
+      - { id: sharding, title: Sharding and hotspots }
+      - { id: consistent-hashing, title: Consistent hashing and virtual nodes }
+      - { id: unique-ids, title: Generating unique IDs }
+      - { id: cap, title: The CAP trade-off during network partitions }
+      - { id: consensus, title: Consensus and leader election }
+      - { id: transactions, title: Transactions and isolation levels }
+      - { id: object-storage, title: Object storage for files and media }
+  - id: communication
+    title: Service communication
+    lessons:
+      - { id: api-design, title: API design with REST, RPC and GraphQL }
+      - { id: queues, title: Message queues and background workers }
+      - { id: pubsub, title: Publish/subscribe and event delivery }
+      - { id: realtime, title: Real-time updates with polling, SSE and WebSockets }
+  - id: reliability
+    title: System reliability
+    lessons:
+      - { id: redundancy, title: Redundancy, failover and recovery }
+      - { id: rate-limiting, title: Rate limiting and overload protection }
+      - { id: timeouts-retries, title: Timeouts, retries and circuit breakers }
+      - { id: observability, title: Observability with metrics, logs and traces }
+  - id: architecture
+    title: System architecture
+    lessons:
+      - { id: monolith-microservices, title: Monoliths and microservices }
+      - { id: discovery-gateways, title: Service discovery and gateways }
+      - { id: sagas, title: Distributed workflows with sagas }
+      - { id: batch-stream, title: Batch and stream processing }
+  - id: security
+    title: Application security
+    lessons:
+      - { id: authentication, title: 'Authentication: passwords, sessions and passkeys' }
+      - { id: authorization, title: 'Authorization: access control and permissions' }
+      - { id: encryption, title: Encryption in transit and at rest }
+  - id: delivery
+    title: Testing and delivery
+    lessons:
+      - { id: testing, title: Testing strategies for system changes }
+      - { id: cicd, title: CI/CD and safer deployments }
+  - id: applied
+    title: Applied system design
+    lessons:
+      - { id: hld-lld, title: High-level and low-level design }
+      - { id: case-url-shortener, title: 'Case study: URL shortener' }
+      - { id: case-news-feed, title: 'Case study: news feed' }
+      - { id: case-messaging, title: 'Case study: messaging' }

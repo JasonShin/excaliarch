@@ -1,0 +1,197 @@
+title: The web request lifecycle
+summary: Follow one page load from the address bar to the screen, and see where the time goes.
+minutes: 8
+level: Beginner
+challenge: short-links
+
+learn:
+  - { text: 'What DNS does, and why its answers are cached', at: dns }
+  - { text: Why opening a connection costs round trips, at: connect }
+  - { text: 'The path: browser, server, database, and back', at: response }
+  - { text: Where page-load time actually goes, at: assets }
+  - { text: 'Two cases: a slow query and a far-away user', at: far }
+
+metrics:
+  - { id: dns, label: DNS lookup, unit: ms }
+  - { id: connect, label: Connect, unit: ms }
+  - { id: server, label: Request + server, unit: ms }
+  - { id: download, label: Download, unit: ms }
+total: true
+
+nodes:
+  you: { icon: client, at: [0, 1], label: you }
+  dns: { icon: dns, at: [1.2, 0], label: DNS resolver }
+  web: { icon: ecs, at: [2.4, 1], label: shop.example }
+  db: { icon: rds, at: [3.6, 1], label: database }
+  cdn: { icon: cloudfront, at: [1.2, 2], label: CDN }
+
+steps:
+  - id: open
+    label: Open the page
+    tag: Problem
+    title: The shop feels slow
+    show: [you]
+    text: |
+      You type shop.example and press Enter. About a fifth of a second later the page appears.
+
+      That fifth of a second is a chain of small trips between machines. Before you can make it faster, you need to know which trip takes the time.
+    idea: A page load is a conversation between machines. Every message costs time, and the costs add up.
+
+  - id: dns
+    label: Find the server
+    title: Turn the name into an address
+    show: [you, dns]
+    focus: dns
+    flows:
+      - { from: you, to: dns, kind: request, label: where is shop.example? }
+      - { from: dns, to: you, kind: response, label: 203.0.113.7 }
+    metrics: { dns: 20 }
+    text: |
+      Computers find each other by IP address, not by name. So the browser first asks a DNS resolver which address shop.example lives at.
+
+      The answer is cached by the browser, the operating system and the resolver, often for minutes. Your second visit usually skips this step entirely.
+    idea: DNS is a lookup, and lookups get cached. The first visit pays; the next ones mostly don't.
+
+  - id: connect
+    label: Connect
+    title: Shake hands before talking
+    show: [you, dns, web]
+    focus: web
+    flows:
+      - { from: you, to: web, kind: handshake, label: SYN }
+      - { from: web, to: you, kind: handshake, label: SYN-ACK }
+      - { from: you, to: web, kind: handshake, label: TLS hello }
+      - { from: web, to: you, kind: handshake, label: keys agreed }
+    metrics: { connect: 80 }
+    text: |
+      The browser opens a TCP connection, then agrees encryption keys with TLS. Each takes a round trip: a message there and an answer back.
+
+      Here a round trip takes 40 ms, so connecting costs 80 ms before a single byte of the page has been asked for. Browsers keep connections open and reuse them, so later requests skip this.
+    idea: Count round trips. Each one costs the distance there and back, however small the message.
+
+  - id: request
+    label: Ask
+    title: Send the request
+    focus: web
+    flows:
+      - { from: you, to: web, kind: request, label: GET / }
+    metrics: { server: 20 }
+    text: |
+      Now the browser sends the actual request: GET / for the home page. It takes half a round trip to arrive.
+
+      The server reads it, checks your cookie, and works out what it needs to build the page.
+    idea: The request itself is small. What matters is what the server has to do to answer it.
+
+  - id: fetch
+    label: Fetch data
+    title: The server asks the database
+    show: [you, dns, web, db]
+    focus: db
+    flows:
+      - { from: web, to: db, kind: request, label: products on sale }
+      - { from: db, to: web, kind: response, label: 24 rows }
+    metrics: { server: 50 }
+    text: |
+      The page lists products, so the server queries its database. The query takes 10 ms and the trip inside the data centre about 1 ms.
+
+      Server work and the calls it makes are often the largest slice of a slow page, and the one you control most.
+    idea: Every call the server makes while you wait adds to your wait.
+
+  - id: response
+    label: Response
+    title: The page comes back
+    focus: you
+    flows:
+      - { from: web, to: you, kind: response, label: HTML }
+    metrics: { download: 30 }
+    text: |
+      The server renders the HTML and sends it back. Another half round trip, plus the time to stream the bytes.
+
+      The browser can start drawing as soon as the first bytes arrive.
+    idea: 'The full path: browser, server, database, and back. Each hop adds its share.'
+
+  - id: assets
+    label: Load assets
+    title: Styles, scripts and images
+    show: [you, dns, web, db, cdn]
+    focus: cdn
+    flows:
+      - { from: you, to: cdn, kind: request, label: 'style.css, app.js, photos' }
+      - { from: cdn, to: you, kind: response, label: files }
+    text: |
+      The HTML points to stylesheets, scripts and images. These rarely change, so they're served by a CDN: copies kept in data centres close to users.
+
+      The browser fetches several at once, so they cost roughly one more round trip to a nearby place rather than one per file.
+    idea: Put files that don't change close to users, and fetch them in parallel.
+    quiz:
+      type: order
+      question: Put the page load in order.
+      items:
+        - Look up the address in DNS
+        - Open a TCP connection
+        - Agree TLS keys
+        - Send the HTTP request
+        - The server queries the database
+        - The HTML arrives
+      explain: Name, connection, encryption, request, server work, response. Each step waits for the one before it.
+
+  - id: slow
+    label: Slow query
+    tag: Case
+    title: One query gets slow
+    focus: db
+    flows:
+      - { from: web, to: db, kind: request, label: products on sale }
+      - { from: db, to: web, kind: response, label: '24 rows, 400 ms later' }
+    metrics: { server: 430 }
+    text: |
+      The products table grows to millions of rows, and the query loses its index. It now takes 400 ms.
+
+      Nothing else changed, but the page load more than triples.
+    idea: Measure before you optimise. One slow step can dwarf all the others.
+    quiz:
+      type: culprit
+      question: The page now takes over half a second. Tap the part where the time goes.
+      answer: db
+      explain: The database query went from 10 ms to 400 ms. An index on the filtered column brings it back.
+
+  - id: far
+    label: Far away
+    tag: Case
+    title: A user on the other side of the world
+    focus: you
+    metrics: { connect: 600, server: 180, download: 160 }
+    text: |
+      Put the query right again. Now a user in Sydney opens the shop, which runs in Dublin. Light in fibre takes time: a round trip is now about 300 ms.
+
+      Every round trip costs 300 ms instead of 40. The connection alone takes over half a second.
+    idea: You can't speed up light. Move the work closer to users, or make fewer round trips.
+    quiz:
+      type: predict
+      question: With a 300 ms round trip, how long do the TCP and TLS handshakes take together?
+      min: 0
+      max: 1500
+      step: 50
+      unit: ms
+      answer: 600
+      within: 50
+      explain: Two round trips, one for TCP and one for TLS, at 300 ms each. Newer protocols cut this to one, or none on a repeat visit.
+
+  - id: recap
+    label: Recap
+    title: Where the time goes
+    text: |
+      A page load is DNS, a connection, the request, the server's work, and the response, then the files it needs.
+
+      To make it faster, find the biggest slice first. Slow server work needs fixing on the server. Distance needs the work moved closer, or fewer round trips.
+    idea: Fix the biggest slice first.
+    quiz:
+      type: choice
+      question: Which change helps the user in Sydney most?
+      options:
+        - Add an index to the database
+        - Serve the site from a region or CDN near them
+        - Buy a bigger server in Dublin
+        - Shrink the HTML by a few kilobytes
+      answer: 1
+      explain: Their time goes on round trips across the world. A nearby region or CDN cuts each one from 300 ms to a few tens.

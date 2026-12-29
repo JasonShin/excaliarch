@@ -126,6 +126,52 @@ In `reference`, each service starts with every setting it has except the trade-o
 3. Run the tests from the app (`npm test`). They check that every file loads, every reference scores 100, and each scripted question gets its own answer. A mistake names the file and the field, e.g. `short-links.yaml: rules[0].check: unknown role "dbs"`.
 4. Open a pull request saying what the challenge teaches.
 
+## Lessons
+
+`lessons/` holds the courses on excaliarch.com/courses. `lessons/index.yaml` lists the modules and every lesson's id and title; a lesson with a file (`lessons/<id>.yaml`) is playable, the rest show as coming soon.
+
+A lesson, top to bottom:
+
+```yaml
+title: The web request lifecycle
+summary: One line under the title.
+minutes: 8
+level: Beginner
+challenge: short-links          # optional: the "Try a challenge" link at the end
+learn:                          # "You'll learn": ticked once the step `at` is reached
+  - { text: What DNS does, at: dns }
+metrics:                        # optional chips above the scene
+  - { id: dns, label: DNS lookup, unit: ms }
+total: true                     # optional: add a Total chip
+nodes:                          # the scene: icon is a service id, at is [column, row]
+  you: { icon: client, at: [0, 1], label: you }
+  dns: { icon: dns, at: [1.2, 0], label: DNS resolver }
+steps:
+  - id: dns
+    label: Find the server      # short name on the timeline
+    tag: Problem                # optional chip
+    title: Turn the name into an address
+    text: |
+      Paragraphs, separated by a blank line.
+    idea: The key idea, one or two sentences.
+    show: [you, dns]            # optional: nodes on screen (default: as before)
+    focus: dns                  # optional: highlight one node
+    flows:                      # packets, played in order: request, response or handshake
+      - { from: you, to: dns, kind: request, label: where is shop.example? }
+    metrics: { dns: 20 }        # chip values from this step on
+    quiz: ...                   # optional, see below
+```
+
+Quizzes are scored by fixed rules, and every one has `question` and `explain`:
+
+- `predict`: a slider. `min`, `max`, `step`, `unit`, `answer`, and `within` (how close counts).
+- `culprit`: tap the scene. `answer` is a node id.
+- `order`: `items`, in the right order; they're shown shuffled.
+- `choice`: `options`, and `answer` as the index of the right one.
+- `breaks`: like `choice`, plus `design`: a challenge id whose reference design opens in the traffic simulation.
+
+Quote text that contains `: ` or, inside `{ }`, a comma. Unknown fields are refused, so a typo fails with the file and field named.
+
 ## License
 
 [CC BY 4.0](LICENSE): use and adapt these challenges for anything, as long as you credit Excaliarch (excaliarch.com).
