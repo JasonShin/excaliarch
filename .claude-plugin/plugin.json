@@ -1,6 +1,6 @@
 {
   "name": "excaliarch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Draw, read and check architecture diagrams for excaliarch.com",
   "homepage": "https://www.excaliarch.com",
   "license": "CC-BY-4.0"

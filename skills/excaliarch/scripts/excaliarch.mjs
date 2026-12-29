@@ -2,7 +2,7 @@
 // Generated from the Excaliarch app (npm run skill -w server). Checks, shows and links .excaliarch files.
 
 // scripts/excaliarch.ts
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 // ../shared/src/types.ts
 var METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -139,6 +139,17 @@ var SVC = Object.fromEntries(
   ])
 );
 var SERVICES = Object.values(SVC);
+var TRADE_OFFS = /* @__PURE__ */ new Set([
+  "sticky",
+  "retry",
+  "pub",
+  "cors",
+  "rcache",
+  "wb",
+  "strong",
+  "prov",
+  "long"
+]);
 function optsFor(id) {
   const r = SVC[id].roles;
   const o = [];
@@ -239,7 +250,219 @@ var MENTION_RE = new RegExp(
 );
 var MENTION_ID = Object.fromEntries(MENTIONS);
 
+// ../shared/src/graph.ts
+function buildGraph(els) {
+  const nodes = els.filter((e) => e.t === "svc" && e.svc in SVC).map((e) => ({ id: e.id, svc: e.svc, o: e.o ?? {}, text: e.text }));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const edges = [];
+  for (const e of els.filter((e2) => e2.t === "arrow")) {
+    if (!e.a || !e.b || e.a === e.b || !byId.has(e.a) || !byId.has(e.b)) continue;
+    const rest = { text: e.text ?? "", dash: !!e.dash };
+    edges.push({ f: e.a, t: e.b, ...rest });
+    if (e.both) edges.push({ f: e.b, t: e.a, ...rest });
+  }
+  const out2 = new Map(nodes.map((n) => [n.id, []]));
+  for (const e of edges) out2.get(e.f).push(e.t);
+  const get = (id) => byId.get(id);
+  const role = (n, r) => r.split("|").some((x) => SVC[n.svc].roles.includes(x));
+  const all = (r) => nodes.filter((n) => role(n, r));
+  const has = (r) => nodes.some((n) => role(n, r));
+  const count = (r) => all(r).length;
+  const opt = (r, key) => all(r).some((n) => n.o[key]);
+  function path(first, ...rest) {
+    let from = typeof first === "string" ? all(first) : first;
+    for (const r of rest) {
+      const seen = /* @__PURE__ */ new Set();
+      const queue = from.flatMap((n) => out2.get(n.id));
+      while (queue.length) {
+        const id = queue.pop();
+        if (seen.has(id)) continue;
+        seen.add(id);
+        queue.push(...out2.get(id));
+      }
+      from = [...seen].map(get).filter((n) => role(n, r));
+      if (!from.length) return false;
+    }
+    return from.length > 0;
+  }
+  const path1 = (a, b) => edges.some((e) => role(get(e.f), a) && role(get(e.t), b));
+  const into = (id) => edges.some((e) => e.t === id);
+  const outof = (id) => edges.some((e) => e.f === id);
+  return { nodes, edges, get, role, all, has, count, opt, path, path1, into, outof };
+}
+
+// ../shared/src/simulate.ts
+var SIDE = "cache|auth|obs|secrets";
+var NONE = { down: [], zone: false, spike: false };
+function failurePoints(els) {
+  const empty = /* @__PURE__ */ new Set();
+  const g = buildGraph(els);
+  return new Set(
+    g.nodes.filter((n) => !n.o.az && singleZone(g.role, n)).filter(
+      (n) => simulate(els, { ...NONE, down: [n.id] }, empty).journeys.some((j) => j.result === "broken")
+    ).map((n) => n.id)
+  );
+}
+var singleZone = (is, n) => is(n, "compute") && !is(n, "fn") || is(n, "rdb") || is(n, "cache");
+function simulate(els, failures, weak = failurePoints(els)) {
+  const g = buildGraph(els);
+  const is = g.role;
+  const name = (n) => n.text || SVC[n.svc].name;
+  const outMap = new Map(g.nodes.map((n) => [n.id, []]));
+  for (const e of g.edges) outMap.get(e.f).push(g.get(e.t));
+  const outs = (n) => outMap.get(n.id);
+  function walk(from, through = () => true) {
+    const seen = new Set(from.map((n) => n.id));
+    const order = [];
+    const queue = [...from];
+    while (queue.length) {
+      const n = queue.shift();
+      if (!through(n)) continue;
+      for (const m of outs(n))
+        if (!seen.has(m.id)) {
+          seen.add(m.id);
+          order.push(m);
+          queue.push(m);
+        }
+    }
+    return order;
+  }
+  const inMap = new Map(g.nodes.map((n) => [n.id, []]));
+  for (const e of g.edges) inMap.get(e.t).push(g.get(e.f));
+  const upstream = /* @__PURE__ */ new Map();
+  function reaches(a, b) {
+    if (!upstream.has(b.id)) {
+      const seen = /* @__PURE__ */ new Set([b.id]);
+      const queue = [b];
+      while (queue.length)
+        for (const m of inMap.get(queue.shift().id))
+          if (!seen.has(m.id)) {
+            seen.add(m.id);
+            queue.push(m);
+          }
+      upstream.set(b.id, seen);
+    }
+    return upstream.get(b.id).has(a.id);
+  }
+  const fwd = new Map(g.nodes.map((n) => [n.id, []]));
+  for (const e of els)
+    if (e.t === "arrow" && e.a && e.b && e.a !== e.b && fwd.has(e.a) && fwd.has(e.b)) fwd.get(e.a).push(e.b);
+  function fwdReaches(a, b) {
+    const seen = /* @__PURE__ */ new Set([a]);
+    const queue = [a];
+    while (queue.length)
+      for (const m of fwd.get(queue.shift())) {
+        if (m === b) return true;
+        if (!seen.has(m)) {
+          seen.add(m);
+          queue.push(m);
+        }
+      }
+    return false;
+  }
+  const ends = (n) => fwd.get(n.id).every((m) => fwdReaches(m, n.id));
+  const clients = g.all("client");
+  const journeys0 = clients.flatMap(
+    (c) => walk([c]).filter((n) => ends(n) && !is(n, SIDE) && !is(n, "client")).sort((a, b) => g.nodes.indexOf(a) - g.nodes.indexOf(b)).map((d) => [c, d])
+  );
+  if (!journeys0.length)
+    return {
+      message: `Traffic starts at Users, ${clients.length ? "but no arrow leads from Users to a service yet. Draw arrows from Users" : "and there are none yet. Add Users (under Clients and edge) and draw arrows from it"} into your design, e.g. Users \u2192 API Gateway \u2192 API service \u2192 database.`,
+      nodes: Object.fromEntries(g.nodes.map((n) => [n.id, { state: "idle", weak: false }])),
+      arrows: {},
+      journeys: [],
+      summary: []
+    };
+  const down = (n) => failures.down.includes(n.id) || failures.zone && singleZone(is, n) && !n.o.az;
+  const downAuth = (n) => outs(n).find((m) => is(m, "auth") && down(m));
+  const downCache = (n) => outs(n).find((m) => is(m, "cache") && down(m));
+  const front = new Set([...clients, ...walk(clients, (n) => !is(n, "async"))].map((n) => n.id));
+  const cached = (n) => g.edges.some(
+    (e) => e.t === n.id && (is(g.get(e.f), "cache") && !down(g.get(e.f)) || outs(g.get(e.f)).some((m) => is(m, "cache") && !down(m)))
+  );
+  const strained = (n) => failures.spike && !down(n) && front.has(n.id) && (is(n, "compute") && !is(n, "fn") && !n.o.auto || is(n, "rdb") && !n.o.rep && !cached(n) || is(n, "kv") && !n.o.part);
+  const received = new Set(clients.map((c) => c.id));
+  const passed = /* @__PURE__ */ new Set();
+  function judgeJourney(c, d) {
+    let cause = null;
+    const blocked = (n) => {
+      const hit = down(n) && !is(n, "cache") ? n : downAuth(n);
+      if (hit && !cause && reaches(n, d)) cause = hit;
+      return !!hit;
+    };
+    const pass = (n) => {
+      passed.add(n.id);
+      return true;
+    };
+    const sync = walk([c], (n) => !blocked(n) && (n === c || !is(n, "async")) && pass(n));
+    const handoffs = sync.filter((n) => is(n, "async") && !down(n) && reaches(n, d));
+    const later = walk(handoffs, (n) => !blocked(n) && pass(n));
+    for (const n of [...sync, ...later]) if (!down(n) || is(n, "cache")) received.add(n.id);
+    const got = (list) => list.some((n) => n.id === d.id && !down(n));
+    const arrived = got(sync) || got(later);
+    if (!arrived && handoffs.length) return { from: c.id, to: d.id, result: "delayed", cause: handoffs[0].id };
+    if (!arrived) return { from: c.id, to: d.id, result: "broken", cause: cause?.id ?? null };
+    const slow = sync.find(
+      (n) => reaches(n, d) && (is(n, "cache") && down(n) || !down(n) && (strained(n) || downCache(n)))
+    );
+    if (slow)
+      return {
+        from: c.id,
+        to: d.id,
+        result: "slow",
+        cause: (down(slow) ? slow : downCache(slow) ?? slow).id
+      };
+    return { from: c.id, to: d.id, result: "ok", cause: null };
+  }
+  const journeys = journeys0.map(([c, d]) => {
+    const j = judgeJourney(c, d);
+    const y = j.cause ? g.get(j.cause) : null;
+    const head = `${name(c)} \u2192 ${name(d)}: ${j.result}.`;
+    const why = !y || j.result === "ok" ? "" : j.result === "broken" ? ` ${name(y)} is down.` : j.result === "delayed" ? ` ${name(y)} is holding messages; ${y.o.dlq ? "failed ones are kept aside." : "without a dead-letter queue, failed ones are lost."}` : is(y, "cache") ? ` ${name(y)} is down, so requests fall through to the database.` : ` ${name(y)} is overloaded.`;
+    return { ...j, line: head + why };
+  });
+  const route = /* @__PURE__ */ new Set();
+  for (const [c, d] of journeys0)
+    for (const n of [c, ...walk([c])])
+      if (reaches(n, d)) {
+        route.add(n.id);
+        for (const m of outs(n)) if (is(m, SIDE)) route.add(m.id);
+      }
+  const backlog = (n) => is(n, "async") && (failures.spike || journeys.some((j) => j.result === "delayed" && j.cause === n.id));
+  const nodes = {};
+  for (const n of g.nodes) {
+    const state = down(n) ? "down" : !route.has(n.id) ? "idle" : backlog(n) ? "backlog" : strained(n) ? "strained" : "ok";
+    nodes[n.id] = { state, weak: route.has(n.id) && weak.has(n.id) };
+  }
+  const arrows = {};
+  for (const e of els.filter((e2) => e2.t === "arrow")) {
+    if (!e.a || !e.b || !(e.a in nodes) || !(e.b in nodes)) continue;
+    const b = nodes[e.b].state;
+    arrows[e.id] = !received.has(e.a) ? "none" : b === "down" ? "stopped" : !passed.has(e.a) || b === "idle" ? "none" : b === "strained" ? "slow" : "ok";
+  }
+  const working = journeys.filter((j) => j.result !== "broken").length;
+  const calm = journeys.every((j) => j.result === "ok") ? [
+    failures.zone && "Nothing broke in the zone outage: every service here runs in 2+ zones or is managed.",
+    failures.spike && "Nothing was overloaded by the spike: services scale out, are cached, or sit behind a queue.",
+    failures.down.length > 0 && "Nothing broke: no journey depends on what you took down."
+  ].filter((x) => !!x) : [];
+  return {
+    message: null,
+    nodes,
+    arrows,
+    journeys,
+    summary: [
+      `${working} of ${journeys.length} journeys still work.`,
+      ...journeys.filter((j) => j.result !== "ok").map((j) => j.line),
+      ...calm
+    ]
+  };
+}
+
 // ../shared/src/file.ts
+function toDrawingFile(els) {
+  return JSON.stringify({ type: "excaliarch", version: 1, elements: els }, null, 2);
+}
 var MAX_ELEMENTS = 5e3;
 var num = (v) => typeof v === "number" && Number.isFinite(v);
 var str = (v) => typeof v === "string";
@@ -264,49 +487,49 @@ var NEEDS = {
 };
 var NUMS = /* @__PURE__ */ new Set(["x", "y", "w", "h", "x1", "y1", "x2", "y2"]);
 function problems(e, ids) {
-  const out = [];
+  const out2 = [];
   const fields = FIELDS[e.t];
   if (!fields) return [`t is ${JSON.stringify(e.t)}; use one of ${Object.keys(FIELDS).join(", ")}`];
-  for (const k of Object.keys(e)) if (!fields.includes(k)) out.push(`${k} isn\u2019t a field of a ${e.t} element`);
-  for (const k of NEEDS[e.t]) if (!(k in e)) out.push(`${k} is missing`);
+  for (const k of Object.keys(e)) if (!fields.includes(k)) out2.push(`${k} isn\u2019t a field of a ${e.t} element`);
+  for (const k of NEEDS[e.t]) if (!(k in e)) out2.push(`${k} is missing`);
   for (const k of Object.keys(e)) {
     const v = e[k];
-    if (NUMS.has(k) && !num(v)) out.push(`${k} must be a number`);
-    if ((k === "text" || k === "g") && !str(v)) out.push(`${k} must be a string`);
-    if (k === "text" && str(v) && v.length > 400) out.push("text is over 400 characters");
-    if (k === "g" && str(v) && v.length > 40) out.push("g is over 40 characters");
-    if (k === "color" && !(str(v) && /^#[0-9a-f]{6}$/.test(v))) out.push("color must look like #1971c2");
-    if ((k === "dash" || k === "both") && typeof v !== "boolean") out.push(`${k} must be true or false`);
+    if (NUMS.has(k) && !num(v)) out2.push(`${k} must be a number`);
+    if ((k === "text" || k === "g") && !str(v)) out2.push(`${k} must be a string`);
+    if (k === "text" && str(v) && v.length > 400) out2.push("text is over 400 characters");
+    if (k === "g" && str(v) && v.length > 40) out2.push("g is over 40 characters");
+    if (k === "color" && !(str(v) && /^#[0-9a-f]{6}$/.test(v))) out2.push("color must look like #1971c2");
+    if ((k === "dash" || k === "both") && typeof v !== "boolean") out2.push(`${k} must be true or false`);
   }
   if (e.t === "svc") {
     const svc = SVC[e.svc];
-    if (!svc) out.push(`svc ${JSON.stringify(e.svc)} isn\u2019t a known service`);
+    if (!svc) out2.push(`svc ${JSON.stringify(e.svc)} isn\u2019t a known service`);
     const o = e.o;
     if (typeof o !== "object" || o === null || Array.isArray(o)) {
-      if ("o" in e) out.push('o must be an object of settings, like {"az": true}');
+      if ("o" in e) out2.push('o must be an object of settings, like {"az": true}');
     } else if (svc) {
       const keys = optsFor(svc.id).map(([k]) => k);
       for (const [k, v] of Object.entries(o)) {
-        if (typeof v !== "boolean") out.push(`o.${k} must be true or false`);
+        if (typeof v !== "boolean") out2.push(`o.${k} must be true or false`);
         if (!keys.includes(k))
-          out.push(`o.${k} isn\u2019t a setting of ${svc.name}; it has ${keys.join(", ") || "none"}`);
+          out2.push(`o.${k} isn\u2019t a setting of ${svc.name}; it has ${keys.join(", ") || "none"}`);
       }
     }
     for (const k of ["tables", "api"])
-      if (k in e && !Array.isArray(e[k])) out.push(`${k} must be a list`);
+      if (k in e && !Array.isArray(e[k])) out2.push(`${k} must be a list`);
     if (Array.isArray(e.tables))
       e.tables.forEach((t, i) => {
         if (!str(t?.name) || !Array.isArray(t?.fields) || !t.fields.every((f) => str(f?.name) && str(f?.type)))
-          out.push(`tables[${i}] needs a name and fields of {name, type}`);
+          out2.push(`tables[${i}] needs a name and fields of {name, type}`);
       });
     if (Array.isArray(e.api))
       e.api.forEach((a, i) => {
         if (!METHODS.includes(a?.method) || !["path", "req", "res", "note"].every((k) => str(a?.[k])))
-          out.push(`api[${i}] needs method (${METHODS.join(", ")}), path, req, res and note`);
+          out2.push(`api[${i}] needs method (${METHODS.join(", ")}), path, req, res and note`);
       });
   }
   if (e.t === "draw" && !(Array.isArray(e.pts) && e.pts.every((p) => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]))))
-    out.push("pts must be a list of [x, y] points");
+    out2.push("pts must be a list of [x, y] points");
   if (e.t === "arrow")
     for (const [end, x, y] of [
       ["a", "x1", "y1"],
@@ -314,10 +537,10 @@ function problems(e, ids) {
     ]) {
       const v = e[end];
       if (v === null) {
-        if (!num(e[x]) || !num(e[y])) out.push(`${end} is null, so ${x} and ${y} are needed`);
-      } else if (!str(v) || !ids.has(v)) out.push(`${end} is ${JSON.stringify(v)}, which isn\u2019t an element id`);
+        if (!num(e[x]) || !num(e[y])) out2.push(`${end} is null, so ${x} and ${y} are needed`);
+      } else if (!str(v) || !ids.has(v)) out2.push(`${end} is ${JSON.stringify(v)}, which isn\u2019t an element id`);
     }
-  return out;
+  return out2;
 }
 function checkDrawingFile(text) {
   let data;
@@ -355,6 +578,19 @@ async function toDrawingLink(els, origin = "https://www.excaliarch.com") {
   let bin = "";
   for (const b of new Uint8Array(packed)) bin += String.fromCharCode(b);
   return `${origin}/${LINK}${btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+}
+async function fromDrawingLink(hash) {
+  if (!hash.startsWith(LINK)) return null;
+  try {
+    const bin = atob(hash.slice(LINK.length).replace(/-/g, "+").replace(/_/g, "/"));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const text = await new Response(
+      new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))
+    ).text();
+    return checkDrawingFile(text);
+  } catch {
+    return { errors: ["the link is damaged: copy the whole link"] };
+  }
 }
 function outlineDrawing(els) {
   const label = (e) => {
@@ -394,23 +630,81 @@ function outlineDrawing(els) {
   return lines.join("\n") || "An empty drawing.";
 }
 
+// ../shared/src/review.ts
+var NONE2 = { down: [], zone: false, spike: false };
+function reviewDrawing(els) {
+  const svcs = els.filter((e) => e.t === "svc");
+  const name = (id) => {
+    const e = svcs.find((s) => s.id === id);
+    return e ? e.text || SVC[e.svc].name : id;
+  };
+  const base = simulate(els, NONE2);
+  if (base.message) return base.message;
+  const trip = (j) => `${name(j.from)} \u2192 ${name(j.to)}`;
+  const out2 = ["Journeys (users to where their requests end up)"];
+  for (const j of base.journeys) out2.push(`  ${trip(j)}`);
+  const weak = failurePoints(els);
+  out2.push("", "Single points of failure (one zone, and losing it breaks a journey)");
+  out2.push(...weak.size ? [...weak].map((id) => `  ${name(id)}`) : ["  none"]);
+  out2.push("", "If one service goes down");
+  for (const s of svcs) {
+    if (SVC[s.svc].roles.includes("client")) continue;
+    const hit = simulate(els, { ...NONE2, down: [s.id] }, weak).journeys.filter((j) => j.result !== "ok");
+    const by = (r) => hit.filter((j) => j.result === r).map(trip);
+    const parts = ["broken", "slow", "delayed"].map((r) => [r, by(r)]).filter(([, list]) => list.length).map(([r, list]) => `${r}: ${list.join(", ")}`);
+    out2.push(`  ${name(s.id)}: ${parts.join("; ") || "no journey affected"}`);
+  }
+  for (const [title, f] of [
+    ["A zone outage", { ...NONE2, zone: true }],
+    ["A traffic spike", { ...NONE2, spike: true }]
+  ]) {
+    const r = simulate(els, f, weak);
+    out2.push("", title, ...r.summary.map((l) => `  ${l}`));
+    const strained = Object.entries(r.nodes).filter(([, n]) => n.state === "strained");
+    if (strained.length) out2.push(`  Overloaded: ${strained.map(([id]) => name(id)).join(", ")}`);
+  }
+  const idle = Object.entries(base.nodes).filter(([, n]) => n.state === "idle");
+  if (idle.length) out2.push("", `Not on any user journey: ${idle.map(([id]) => name(id)).join(", ")}`);
+  const trades = svcs.flatMap(
+    (s) => optsFor(s.svc).filter(([k]) => TRADE_OFFS.has(k) && s.o[k]).map(([, t]) => `${name(s.id)}: ${t}`)
+  );
+  if (trades.length)
+    out2.push(
+      "",
+      "Trade-off settings switched on (right only for some problems)",
+      ...trades.map((t) => `  ${t}`)
+    );
+  return out2.join("\n");
+}
+
 // scripts/excaliarch.ts
 var SITE = (process.env.EXCALIARCH_URL ?? "https://www.excaliarch.com").replace(/\/$/, "");
 var args = process.argv.slice(2);
 var local = args.includes("--local");
-var [cmd, file] = args.filter((a) => a !== "--local");
-if (!["check", "show", "link"].includes(cmd) || !file) {
-  console.error("usage: excaliarch.mjs check|show|link [--local] <file.excaliarch>");
+var [cmd, file, out] = args.filter((a) => a !== "--local");
+if (!["check", "show", "review", "link", "pull"].includes(cmd) || !file) {
+  console.error(
+    "usage: excaliarch.mjs check|show|review|link [--local] <file.excaliarch>\n       excaliarch.mjs pull <link or file> [out.excaliarch]"
+  );
   process.exit(2);
 }
-var result = checkDrawingFile(readFileSync(file, "utf8"));
+var result = cmd === "pull" ? await pull(file) : checkDrawingFile(readFileSync(file, "utf8"));
 if (result.errors) {
-  console.error(`${file} has ${result.errors.length} mistake${result.errors.length > 1 ? "s" : ""}:`);
+  const n = result.errors.length;
+  console.error(cmd === "pull" ? `Couldn\u2019t pull ${file}:` : `${file} has ${n} mistake${n > 1 ? "s" : ""}:`);
   for (const e of result.errors) console.error(`- ${e}`);
   process.exit(1);
 }
 if (cmd === "check") console.log(`OK: ${result.els.length} elements`);
 if (cmd === "show") console.log(outlineDrawing(result.els));
+if (cmd === "review") console.log(reviewDrawing(result.els));
+if (cmd === "pull") {
+  const to = out ?? "design.excaliarch";
+  writeFileSync(to, toDrawingFile(result.els));
+  console.log(`Saved ${result.els.length} elements to ${to}
+
+${outlineDrawing(result.els)}`);
+}
 if (cmd === "link") console.log(local ? await toDrawingLink(result.els, SITE) : await shortLink(result.els));
 async function shortLink(els) {
   try {
@@ -426,4 +720,26 @@ async function shortLink(els) {
     console.error(`Couldn\u2019t reach ${SITE} (${err.message}); here is a long link instead.`);
   }
   return toDrawingLink(els, SITE);
+}
+async function pull(from) {
+  if (existsSync(from)) return checkDrawingFile(readFileSync(from, "utf8"));
+  let url;
+  try {
+    url = new URL(from);
+  } catch {
+    return { errors: [`${from} isn\u2019t a file or an Excaliarch link`] };
+  }
+  const packed = await fromDrawingLink(url.hash);
+  if (packed) return packed;
+  const id = url.pathname.match(/^\/(?:o|s|embed)\/([\w-]{12})$/)?.[1];
+  if (!id) return { errors: [`${from} isn\u2019t an Excaliarch link: expected /o/\u2026, /s/\u2026, /embed/\u2026 or #file=\u2026`] };
+  try {
+    const res = await fetch(`${url.origin}/api/shares/${id}`);
+    if (res.status === 404) return { errors: ["no drawing has that link: check it was copied whole"] };
+    if (!res.ok) return { errors: [`${url.origin} answered ${res.status}`] };
+    const { els } = await res.json();
+    return checkDrawingFile(JSON.stringify(els));
+  } catch (err) {
+    return { errors: [`couldn\u2019t reach ${url.origin}: ${err.message}`] };
+  }
 }
