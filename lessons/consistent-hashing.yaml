@@ -1,0 +1,100 @@
+title: Consistent hashing and virtual nodes
+summary: Spread keys over servers so adding or removing one moves only a little data.
+minutes: 7
+level: Intermediate
+challenge: rate-limiter
+
+learn:
+  - { text: Why hash modulo N moves almost every key, at: modulo }
+  - { text: How the ring moves only a slice, at: ring }
+  - { text: Why virtual nodes even out the load, at: virtual }
+
+nodes:
+  app: { icon: ecs, at: [0, 1], label: app }
+  a: { icon: redis, at: [2, -0.2], label: cache A }
+  b: { icon: redis, at: [3.2, 1], label: cache B }
+  c: { icon: redis, at: [2, 2.2], label: cache C }
+  d: { icon: redis, at: [3.2, 2.4], label: cache D (new) }
+
+steps:
+  - id: spread
+    label: Spreading keys
+    tag: Problem
+    title: Which server holds this key?
+    show: [app, a, b, c]
+    flows:
+      - { from: app, to: a, kind: request, label: get user:42 }
+      - { from: app, to: c, kind: request, label: get user:77 }
+    text: |
+      You spread cached items over three cache servers. Each key must always go to the same server, or you’ll never find it again.
+
+      The obvious rule: hash the key, divide by the number of servers, use the remainder.
+    idea: Every client must map each key to the same server.
+
+  - id: modulo
+    label: Modulo
+    title: Add one server, lose everything
+    show: [app, a, b, c, d]
+    focus: d
+    text: |
+      Add a fourth server and "hash mod 3" becomes "hash mod 4". The remainder changes for most keys, so most of them now point to a different server, where they aren’t cached.
+
+      Every request misses at once, and the database behind takes the full load.
+    idea: With hash mod N, changing N moves almost every key.
+    quiz:
+      type: predict
+      question: Keys are placed with hash mod N. You go from 3 servers to 4. About what share of keys now map to a different server?
+      min: 0
+      max: 100
+      step: 5
+      unit: '%'
+      answer: 75
+      within: 5
+      explain: A key stays put only when hash mod 3 equals hash mod 4, which holds for about 1 in 4 keys. So about 75% move.
+
+  - id: ring
+    label: The ring
+    title: Place servers on a circle
+    flows:
+      - { from: app, to: b, kind: request, label: 'user:42 → next server clockwise' }
+    text: |
+      Consistent hashing puts servers and keys on the same circle by their hash. Each key belongs to the next server clockwise.
+
+      Add a server and it takes over only the keys between it and its neighbour: about one slice. Remove one and only its keys move to the next server.
+    idea: On the ring, adding or removing a server moves only its share of keys.
+    quiz:
+      type: predict
+      question: With consistent hashing, you add a fourth server to three. About what share of keys move?
+      min: 0
+      max: 100
+      step: 5
+      unit: '%'
+      answer: 25
+      within: 5
+      explain: The new server takes roughly its fair share, a quarter of the keys. The other three quarters stay where they were.
+
+  - id: virtual
+    label: Virtual nodes
+    title: Many small slices
+    text: |
+      With one point per server, the slices are uneven by chance, and one server may get twice the keys of another. So each server is placed at many points, say 100 virtual nodes.
+
+      Many small slices average out to an even share, and when a server leaves, its keys spread over all the others instead of landing on one neighbour.
+    idea: Virtual nodes give each server many small slices, so load stays even.
+
+  - id: recap
+    label: Recap
+    title: Move a little, not everything
+    text: |
+      Hash mod N reshuffles nearly every key when N changes. Consistent hashing places servers on a ring, so each change moves only one server’s share, and virtual nodes keep shares even. Caches, key-value stores and load balancers all use it.
+    idea: Consistent hashing lets a cluster grow and shrink without a stampede.
+    quiz:
+      type: choice
+      question: Why do key-value stores and cache clusters use consistent hashing?
+      options:
+        - Adding or removing a server moves only a small share of keys
+        - It makes each lookup faster
+        - It encrypts the keys
+        - It removes the need for replicas
+      answer: 0
+      explain: Clusters change size all the time. Moving only a slice of keys keeps caches warm and data movement small.

@@ -1,0 +1,118 @@
+title: Sharding and hotspots
+summary: Split data across many machines by a key, and pick the key so no one machine gets crushed.
+minutes: 8
+level: Intermediate
+challenge: social-feed
+
+learn:
+  - { text: Why sharding is the way to scale writes, at: split }
+  - { text: How the shard key routes each request, at: route }
+  - { text: What makes a good shard key, at: key }
+  - { text: Spotting and fixing hotspots, at: hot }
+  - { text: What gets harder once data is split, at: cost }
+
+metrics:
+  - { id: shards, label: Shards, unit: machines }
+  - { id: writes, label: Writes per shard, unit: /s }
+
+nodes:
+  app: { icon: ecs, at: [0, 1], label: app }
+  s1: { icon: rds, at: [2, -0.2], label: 'shard 1: users A–H' }
+  s2: { icon: rds, at: [2, 1], label: 'shard 2: users I–Q' }
+  s3: { icon: rds, at: [2, 2.2], label: 'shard 3: users R–Z' }
+
+steps:
+  - id: full
+    label: Too many writes
+    tag: Problem
+    title: One machine can’t take the writes
+    show: [app, s1]
+    metrics: { shards: 1, writes: 30000 }
+    text: |
+      Your posts table takes 30,000 writes a second. Replicas don’t help: each one applies every write. The primary is at its limit, and you’ve already bought the biggest machine.
+    idea: When writes outgrow one machine, the data itself has to be split.
+
+  - id: split
+    label: Split it
+    title: Each machine holds a slice
+    show: [app, s1, s2, s3]
+    metrics: { shards: 3, writes: 10000 }
+    text: |
+      Sharding splits the data into slices, each on its own machine. Every shard takes only the writes for its slice, so three shards take a third each.
+
+      Need more? Split into more shards.
+    idea: Sharding spreads writes, as well as reads, across machines.
+
+  - id: route
+    label: Routing
+    title: The key decides the shard
+    flows:
+      - { from: app, to: s2, kind: request, label: 'post by user “maya”' }
+      - { from: app, to: s3, kind: request, label: 'post by user “ravi”' }
+    text: |
+      Each row has a shard key, here the user id. The app (or a router in front) uses it to pick the shard, so one user’s posts all live together and a request goes to exactly one machine.
+    idea: The shard key decides where each row lives and where each request goes.
+
+  - id: key
+    label: Good keys
+    title: Spread the load evenly
+    text: |
+      A good shard key has many values, spreads evenly, and matches your main queries. User id is good for "this user’s posts". Country is bad: one country could hold half your users.
+
+      Hashing the key before choosing a shard spreads values evenly, even when the keys themselves cluster.
+    idea: Shard on a key with many values that matches your main queries; hash it to spread evenly.
+    quiz:
+      type: choice
+      question: Which is the worst shard key for a posts table?
+      options:
+        - Country
+        - User id
+        - Post id
+        - A hash of the user id
+      answer: 0
+      explain: A few countries hold most users, so their shards would take most of the load while others sit idle.
+
+  - id: hot
+    label: Hotspots
+    title: When one key is famous
+    focus: s2
+    flows:
+      - { from: app, to: s2, kind: request, label: celebrity post }
+      - { from: app, to: s2, kind: request, label: '1M likes' }
+      - { from: app, to: s2, kind: request, label: '1M reads' }
+    text: |
+      A celebrity with 50 million followers posts. Every like and read for that post hits one shard, which is suddenly overloaded while the others are quiet. That’s a hotspot.
+
+      Fixes: cache hot items in front, split a hot key into several sub-keys (post#1 … post#10) and combine them, or handle famous accounts differently.
+    idea: Even a good key can have hot values. Cache them or split them.
+    quiz:
+      type: culprit
+      question: Pages for one famous post are timing out, while the rest of the site is fine. Tap the overloaded part.
+      answer: s2
+      explain: Everything about that post lives on one shard, so its traffic lands on one machine. Cache the post or spread its counters.
+
+  - id: cost
+    label: The cost
+    title: Some things get harder
+    text: |
+      Queries across shards ("top posts from everyone today") must ask every shard and combine the answers. Transactions across shards are hard, and adding shards means moving data.
+
+      So shard when you must, choose the key around your main queries, and keep rare cross-shard questions in a separate system, like a search index or a data lake.
+    idea: Sharding trades easy cross-data queries for scale.
+
+  - id: recap
+    label: Recap
+    title: Split by key
+    text: |
+      Sharding splits data across machines by a key, so writes scale out. Pick a key with many values that matches your queries, hash it to spread it evenly, and watch for hot values.
+    idea: The shard key is the most important decision; it’s hard to change later.
+    quiz:
+      type: predict
+      question: A store takes 60,000 writes a second, and one shard handles 8,000 safely. How many shards do you need, at minimum?
+      min: 0
+      max: 20
+      step: 1
+      unit: shards
+      answer: 8
+      within: 0
+      explain: 60,000 ÷ 8,000 = 7.5, so 8 shards. In practice you’d add more, since load is never perfectly even.

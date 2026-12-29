@@ -1,0 +1,122 @@
+title: Consensus and leader election
+summary: How a group of machines agrees on one leader and one order of events, even when some fail.
+minutes: 8
+level: Advanced
+challenge: tickets
+
+learn:
+  - { text: Why systems need one leader, at: leader }
+  - { text: How a majority vote elects one, at: vote }
+  - { text: Why clusters have an odd number of members, at: odd }
+  - { text: How split brain is avoided, at: split }
+  - { text: Where you meet consensus in practice, at: practice }
+
+nodes:
+  n1: { icon: ecs, at: [0, 1], label: node 1 }
+  n2: { icon: ecs, at: [1.6, -0.1], label: node 2 }
+  n3: { icon: ecs, at: [1.6, 2.1], label: node 3 }
+  n4: { icon: ecs, at: [3.2, -0.1], label: node 4 }
+  n5: { icon: ecs, at: [3.2, 2.1], label: node 5 }
+
+steps:
+  - id: agree
+    label: Agreeing
+    tag: Problem
+    title: Who decides?
+    text: |
+      Five machines hold copies of the same data. Two clients try to book the last seat at the same moment, through different machines. Someone has to decide which booking came first, and every machine must agree.
+    idea: Copies need one agreed order of events.
+
+  - id: leader
+    label: A leader
+    title: One machine decides the order
+    focus: n1
+    flows:
+      - { from: n1, to: n2, kind: request, label: 'entry 41: seat 12A → Ana' }
+      - { from: n1, to: n3, kind: request, label: 'entry 41: seat 12A → Ana' }
+      - { from: n1, to: n4, kind: request, label: 'entry 41: seat 12A → Ana' }
+      - { from: n1, to: n5, kind: request, label: 'entry 41: seat 12A → Ana' }
+    text: |
+      The simplest answer: one machine is the leader. All writes go through it, it puts them in order, and it sends that ordered log to the others. A change counts once a majority has stored it.
+
+      Now there’s one order. But what if the leader dies?
+    idea: A leader orders all writes, and a majority must store each one.
+
+  - id: vote
+    label: Election
+    title: Elect a new leader by majority
+    focus: n2
+    flows:
+      - { from: n2, to: n3, kind: request, label: vote for me? }
+      - { from: n2, to: n4, kind: request, label: vote for me? }
+      - { from: n3, to: n2, kind: response, label: yes }
+      - { from: n4, to: n2, kind: response, label: yes }
+    text: |
+      Node 1 stops sending heartbeats. After a timeout, node 2 asks the others to vote for it. With its own vote and two more, it has 3 of 5, a majority, and becomes leader.
+
+      Each machine votes once per election, so two candidates can’t both win. This is the heart of Raft and Paxos.
+    idea: A new leader needs votes from a majority, so there can only be one.
+
+  - id: odd
+    label: Odd numbers
+    title: Why 3 or 5, not 4
+    text: |
+      A cluster keeps working as long as a majority is up. Five machines tolerate two failures; three tolerate one.
+
+      Four machines need three for a majority, so they also tolerate only one failure, the same as three. That’s why clusters come in odd sizes.
+    idea: A cluster of 2f + 1 machines survives f failures.
+    quiz:
+      type: predict
+      question: A consensus cluster has 7 machines. How many can fail while it keeps working?
+      min: 0
+      max: 7
+      step: 1
+      unit: machines
+      answer: 3
+      within: 0
+      explain: A majority of 7 is 4. With 4 still up it works, so 3 can fail.
+
+  - id: split
+    label: Split brain
+    title: Two halves, one leader
+    text: |
+      The network splits the cluster into two machines on one side and three on the other. The side with three still has a majority, so it can elect a leader and carry on. The side with two can’t win any vote, so it stops accepting writes.
+
+      That’s what prevents split brain: two leaders accepting conflicting writes at once.
+    idea: Only a majority can act, so a split can’t produce two leaders.
+    quiz:
+      type: choice
+      question: A 5-node cluster splits into groups of 2 and 3. What happens?
+      options:
+        - The 3-node side keeps working; the 2-node side stops taking writes
+        - Both sides elect a leader and keep writing
+        - Both sides stop
+        - The 2-node side keeps working because it had the leader
+      answer: 0
+      explain: Only the side with a majority (3 of 5) can elect a leader. Even if the old leader is on the small side, it can’t get its writes stored by a majority.
+
+  - id: practice
+    label: In practice
+    title: You rarely build this yourself
+    text: |
+      Consensus is hard to get right, so you use it through tools that have it built in: etcd and ZooKeeper for configuration and locks, managed databases for failover, and coordination services that hand out leases.
+
+      When a design needs "exactly one" of something, like one scheduler or one lock holder, reach for one of these.
+    idea: Use a proven consensus system; don’t write your own.
+
+  - id: recap
+    label: Recap
+    title: One leader, by majority
+    text: |
+      A leader orders writes, and a majority stores each one. When the leader fails, the others elect a new one by majority vote. Odd-sized clusters survive the most failures for their size, and a split can never create two leaders.
+    idea: Majorities make agreement safe.
+    quiz:
+      type: choice
+      question: Why must a new leader win a majority, not just any votes?
+      options:
+        - Two majorities always overlap, so two leaders can’t both win
+        - It makes elections faster
+        - It saves network traffic
+        - Majorities never fail
+      answer: 0
+      explain: Any two majorities of the same group share at least one member, who votes only once. So at most one candidate can win each election.

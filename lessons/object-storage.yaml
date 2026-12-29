@@ -1,0 +1,118 @@
+title: Object storage for files and media
+summary: Where photos, videos and backups belong, and how to get large files in and out.
+minutes: 7
+level: Beginner
+challenge: video
+
+learn:
+  - { text: Why files don’t belong in databases or on servers, at: where }
+  - { text: How object storage works, at: objects }
+  - { text: Uploading directly with signed URLs, at: signed }
+  - { text: Serving files through a CDN, at: serve }
+  - { text: Storage classes for old data, at: classes }
+
+nodes:
+  user: { icon: client, at: [0, 1], label: user }
+  api: { icon: ecs, at: [1.6, 2.2], label: app server }
+  bucket: { icon: s3, at: [3.2, 1], label: bucket }
+  cdn: { icon: cloudfront, at: [1.6, -0.2], label: CDN }
+  db: { icon: dynamo, at: [3.2, 2.4], label: file details }
+
+steps:
+  - id: where
+    label: Where?
+    tag: Problem
+    title: A 2 GB video, where does it go?
+    show: [user, api]
+    flows:
+      - { from: user, to: api, kind: request, label: upload 2 GB video }
+    text: |
+      In the database? It bloats backups and slows everything sharing it. On the app server’s disk? Other servers can’t see it, and it vanishes when the server is replaced.
+
+      Files belong in object storage.
+    idea: Big files go in object storage, not databases or server disks.
+
+  - id: objects
+    label: Objects
+    title: Keys, bytes and metadata
+    show: [user, api, bucket, db]
+    focus: bucket
+    flows:
+      - { from: api, to: bucket, kind: request, label: 'put videos/91.mp4' }
+      - { from: api, to: db, kind: request, label: 'title, owner, key' }
+    text: |
+      Object storage, like S3, keeps each file as an object under a key in a bucket. It’s effectively unlimited, copies data across several data centres, and costs cents per gigabyte a month.
+
+      You can’t edit part of a file or query inside it; you put and get whole objects. Details about the file (title, owner) go in a database alongside.
+    idea: Object storage holds whole files by key; a database holds what you search on.
+
+  - id: signed
+    label: Direct upload
+    title: Skip your servers
+    flows:
+      - { from: user, to: api, kind: request, label: may I upload? }
+      - { from: api, to: user, kind: response, label: signed URL (15 min) }
+      - { from: user, to: bucket, kind: request, label: 2 GB straight to storage }
+    text: |
+      Streaming 2 GB through your app servers ties them up for minutes. Instead, the server hands the user a signed URL: permission to upload one object to one key, for a short time. The browser uploads straight to storage.
+
+      Large files go up in parts, so a dropped connection only retries the part that failed.
+    idea: Signed URLs let clients upload and download directly, without your servers in the way.
+    quiz:
+      type: choice
+      question: Why upload large files with a signed URL rather than through your API servers?
+      options:
+        - The bytes go straight to storage, so servers aren’t tied up for minutes
+        - Signed URLs make files smaller
+        - It encrypts the file twice
+        - Object storage refuses uploads from servers
+      answer: 0
+      explain: Your servers only sign a short permission. The heavy transfer goes directly between the user and storage.
+
+  - id: serve
+    label: Serving
+    title: Out through the CDN
+    show: [user, api, bucket, cdn, db]
+    focus: cdn
+    flows:
+      - { from: user, to: cdn, kind: request, label: play videos/91.mp4 }
+      - { from: cdn, to: bucket, kind: request, label: 'miss: fetch once' }
+      - { from: cdn, to: user, kind: response, label: video }
+    text: |
+      Viewers fetch files through a CDN in front of the bucket, so popular files come from nearby and the bucket sees few requests. Keep the bucket private and let only the CDN read it.
+    idea: A CDN in front of a private bucket is the standard way to serve media.
+
+  - id: classes
+    label: Storage classes
+    title: Cheaper for old files
+    text: |
+      Most files are read a lot when new and rarely after. Lifecycle rules move older objects to cheaper classes: infrequent access, then archive, which costs a fraction but takes minutes to hours to read back.
+    idea: Move rarely read files to cheaper classes automatically.
+    quiz:
+      type: breaks
+      design: social-feed
+      question: In the social feed, the bucket holding images goes down. What happens?
+      options:
+        - Images fail to load, but posting and timelines keep working
+        - The whole app goes down
+        - Posts are lost
+        - Nothing at all
+      answer: 0
+      explain: Images are their own path, through the CDN to the bucket. Posts and timelines use other stores, so they carry on.
+
+  - id: recap
+    label: Recap
+    title: Files in buckets
+    text: |
+      Keep files in object storage by key, and their details in a database. Upload and download directly with signed URLs, serve through a CDN, and let lifecycle rules move old files somewhere cheaper.
+    idea: Buckets for bytes, databases for details, CDNs for delivery.
+    quiz:
+      type: choice
+      question: Where should a video’s title and owner be stored?
+      options:
+        - In a database, with the object’s key
+        - Inside the video file
+        - In the bucket’s name
+        - On the CDN
+      answer: 0
+      explain: You search and update details like titles. A database does that well; the bucket just holds the bytes under a key.

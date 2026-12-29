@@ -1,0 +1,145 @@
+title: Replication and failover
+summary: Keep copies of your data on several machines, for safety and for more reads.
+minutes: 8
+level: Intermediate
+challenge: chat
+
+learn:
+  - { text: How a primary copies writes to replicas, at: copy }
+  - { text: Spreading reads over replicas, at: reads }
+  - { text: 'Replication lag, and reading your own writes', at: lag }
+  - { text: Failing over when the primary dies, at: failover }
+  - { text: Synchronous vs asynchronous copies, at: sync }
+
+metrics:
+  - { id: lag, label: Replica lag, unit: ms }
+
+nodes:
+  app: { icon: ecs, at: [0, 1], label: app }
+  primary: { icon: rds, at: [1.6, 1], label: primary }
+  r1: { icon: rds, at: [3.2, 0], label: replica 1 }
+  r2: { icon: rds, at: [3.2, 2], label: replica 2 }
+
+steps:
+  - id: one
+    label: One copy
+    tag: Problem
+    title: All the data on one machine
+    show: [app, primary]
+    focus: primary
+    text: |
+      Your database runs on one machine. If its disk fails, the data is gone. If it’s overloaded with reads, everything slows. If it restarts, the app is down.
+
+      Replication fixes all three by keeping copies on other machines.
+    idea: One copy is one failure away from an outage, or from data loss.
+
+  - id: copy
+    label: Copies
+    title: The primary copies every write
+    show: [app, primary, r1, r2]
+    flows:
+      - { from: app, to: primary, kind: request, label: write }
+      - { from: primary, to: r1, kind: request, label: copy of the write }
+      - { from: primary, to: r2, kind: request, label: copy of the write }
+    metrics: { lag: 20 }
+    text: |
+      Writes go to the primary, which streams each change to its replicas. They apply the changes in the same order, so they hold the same data, a moment behind.
+    idea: One primary takes writes and streams them to replicas.
+
+  - id: reads
+    label: Read replicas
+    title: More copies, more reads
+    flows:
+      - { from: app, to: r1, kind: request, label: read }
+      - { from: app, to: r2, kind: request, label: read }
+      - { from: app, to: primary, kind: request, label: write }
+    text: |
+      Most apps read far more than they write. Send reads to the replicas and keep the primary for writes. Two replicas roughly triple how many reads you can serve.
+
+      It doesn’t help writes: every replica still applies every write.
+    idea: Replicas scale reads, not writes.
+    quiz:
+      type: choice
+      question: Your database is overloaded by writes, not reads. Will adding read replicas help?
+      options:
+        - No, because every replica still has to apply every write
+        - Yes, they share the writes
+        - Yes, if you add enough of them
+        - Only during the night
+      answer: 0
+      explain: Replicas copy all writes, so they add read capacity only. For write volume you need sharding or a store that partitions writes.
+
+  - id: lag
+    label: Lag
+    title: A moment behind
+    focus: r1
+    flows:
+      - { from: app, to: primary, kind: request, label: change my name }
+      - { from: app, to: r1, kind: request, label: show my profile }
+      - { from: r1, to: app, kind: response, label: old name }
+    metrics: { lag: 400 }
+    text: |
+      Copies arrive a little late: replication lag, usually milliseconds, sometimes seconds under load. A user changes their name, the page reloads from a replica, and shows the old one.
+
+      The common fix is read-your-own-writes: for a short while after a user writes, read their data from the primary.
+    idea: Replicas lag. Read your own recent writes from the primary.
+    quiz:
+      type: choice
+      question: A user edits their profile, but the page still shows the old version for a second. What’s happening?
+      options:
+        - The page read from a replica that hasn’t received the change yet
+        - The write failed
+        - The cache is full
+        - The primary is down
+      answer: 0
+      explain: The write reached the primary, but the replica serving the read is a moment behind. Read that user’s data from the primary just after they write.
+
+  - id: failover
+    label: Failover
+    title: The primary dies
+    focus: r1
+    flows:
+      - { from: app, to: r1, kind: request, label: write (new primary) }
+      - { from: r1, to: r2, kind: request, label: copy of the write }
+    text: |
+      When the primary fails, a replica is promoted to take its place, and the app’s writes are pointed at it. Managed databases do this automatically in under a minute.
+
+      Anything the old primary accepted but hadn’t copied yet may be lost, which leads to the next choice.
+    idea: Failover promotes a replica, so a dead primary means a short pause, not an outage.
+
+  - id: sync
+    label: Sync or async
+    title: How sure is "saved"?
+    text: |
+      With asynchronous copies, the primary answers "saved" before replicas confirm: fast, but a failover can lose the last moments of writes. With a synchronous copy, it waits for at least one replica: slower writes, nothing lost.
+
+      Many setups keep one synchronous replica in another data centre and the rest asynchronous.
+    idea: Synchronous copies trade write speed for never losing a confirmed write.
+    quiz:
+      type: breaks
+      design: short-links
+      question: In the URL shortener, suppose the links table were down, with no copy to fail over to. What happens?
+      options:
+        - Redirects stop working
+        - Redirects still work from the cache alone
+        - Only click counting stops
+        - Nothing changes
+      answer: 0
+      explain: Every redirect needs the links table. That’s why it runs replicated across zones, so one failure is a failover, not an outage.
+
+  - id: recap
+    label: Recap
+    title: Copies for safety and reads
+    text: |
+      A primary takes writes and streams them to replicas. Replicas serve reads, lag a little behind, and one is promoted when the primary fails. Synchronous copies mean confirmed writes survive a failover.
+    idea: Replicate for durability and reads; plan for lag and failover.
+    quiz:
+      type: choice
+      question: What does replication not give you?
+      options:
+        - More write capacity
+        - Survival when one machine fails
+        - More read capacity
+        - A copy of the data in another place
+      answer: 0
+      explain: Every replica applies every write, so write capacity stays that of one machine.

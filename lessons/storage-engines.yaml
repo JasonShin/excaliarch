@@ -1,0 +1,116 @@
+title: Storage engines and write paths
+summary: What a database does with a write, and why some are built for reads and others for writes.
+minutes: 8
+level: Intermediate
+challenge: clickstream
+
+learn:
+  - { text: Why every database writes a log first, at: log }
+  - { text: How B-trees update data in place, at: btree }
+  - { text: How LSM trees turn writes into appends, at: lsm }
+  - { text: Choosing an engine by read and write mix, at: choose }
+
+nodes:
+  app: { icon: ecs, at: [0, 1], label: app }
+  mem: { icon: redis, at: [1.5, 1], label: memory }
+  log: { icon: kinesis, at: [3, 0], label: write-ahead log }
+  disk: { icon: s3, at: [3, 2], label: data files }
+
+steps:
+  - id: write
+    label: A write
+    tag: Problem
+    title: Where does a write go?
+    show: [app, mem]
+    flows:
+      - { from: app, to: mem, kind: request, label: save event }
+    text: |
+      Your app sends a million events a minute. The database says "saved" for each. What did it actually do, and how does it stay fast and never lose one?
+
+      Memory is fast but forgets on a crash. Disk keeps data but random writes to it are slow.
+    idea: Databases juggle fast memory and slow, durable disk.
+
+  - id: log
+    label: The log
+    title: Append to a log first
+    show: [app, mem, log]
+    focus: log
+    flows:
+      - { from: app, to: log, kind: request, label: append event }
+      - { from: app, to: mem, kind: request, label: update in memory }
+    text: |
+      Before anything else, the write is appended to the end of a log on disk. Appending is the fastest thing a disk does: no seeking, just add to the end.
+
+      Then the change is applied in memory. If the machine crashes, replaying the log rebuilds what memory lost. That’s why "saved" can be both fast and safe.
+    idea: Append to a log for safety, update memory for speed, rebuild from the log after a crash.
+
+  - id: btree
+    label: B-trees
+    title: Update in place
+    show: [app, mem, log, disk]
+    focus: disk
+    flows:
+      - { from: mem, to: disk, kind: request, label: rewrite page 8812 }
+    text: |
+      Most relational databases keep data in B-trees: sorted pages on disk, changed in place. Reads are quick and predictable, since each key lives in exactly one spot.
+
+      Writes are costlier: each one may rewrite a whole page somewhere on disk, plus the log.
+    idea: B-trees are read-friendly; each write touches a page in place.
+
+  - id: lsm
+    label: LSM trees
+    title: Turn writes into appends
+    focus: mem
+    flows:
+      - { from: mem, to: disk, kind: request, label: flush sorted batch }
+    text: |
+      Write-heavy stores (Cassandra, DynamoDB’s storage, RocksDB) use LSM trees. Writes collect in memory, sorted, then are written out as a new file in one go. Background work merges files later.
+
+      Writes become cheap appends. Reads may need to check a few files, so these engines add filters to skip files that can’t hold a key.
+    idea: LSM trees batch writes into new files and merge later. Writes get cheap; reads do more work.
+    quiz:
+      type: choice
+      question: A system takes a billion small writes a day and reads them rarely. Which engine suits it?
+      options:
+        - An LSM tree, which turns writes into batched appends
+        - A B-tree, which rewrites pages in place
+        - Either, there’s no difference
+        - Neither; keep it all in memory
+      answer: 0
+      explain: With far more writes than reads, batching writes into sequential files wins. The extra read cost rarely matters.
+
+  - id: choose
+    label: Choosing
+    title: Match the engine to the mix
+    text: |
+      Read-heavy with complex queries: a B-tree database. Huge write volumes, like events or logs: an LSM-based store, or append-only files in object storage.
+
+      You rarely pick the engine directly; you pick a database, and it comes with one. Knowing which helps you predict how it behaves under load.
+    idea: B-trees for read-heavy, LSM trees for write-heavy.
+    quiz:
+      type: order
+      question: Put a database write in order.
+      items:
+        - The app sends the write
+        - It’s appended to the log on disk
+        - It’s applied in memory
+        - The database answers "saved"
+        - It’s written to the data files later
+      explain: The log makes it safe, memory makes it fast, and the slower data files catch up in the background.
+
+  - id: recap
+    label: Recap
+    title: Log, memory, disk
+    text: |
+      Every engine logs first, then updates memory. B-trees change sorted pages in place and read fast; LSM trees append batches and merge later, so they write fast.
+    idea: Know your write path, and you can predict your database under load.
+    quiz:
+      type: choice
+      question: Why does a database append to a log before answering "saved"?
+      options:
+        - So a crash can be recovered by replaying the log
+        - To make reads faster
+        - To save disk space
+        - To compress the data
+      answer: 0
+      explain: Memory is lost in a crash. The log on disk holds every change, so the database can rebuild what it had.

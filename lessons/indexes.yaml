@@ -1,0 +1,109 @@
+title: Database indexes
+summary: How a database finds one row among millions without reading them all, and what that costs.
+minutes: 7
+level: Beginner
+challenge: social-feed
+
+learn:
+  - { text: What a full table scan costs, at: scan }
+  - { text: How an index finds rows quickly, at: index }
+  - { text: Composite indexes and column order, at: composite }
+  - { text: What indexes cost on every write, at: cost }
+
+metrics:
+  - { id: rows, label: Rows read, unit: rows }
+  - { id: time, label: Query time, unit: ms }
+
+nodes:
+  app: { icon: ecs, at: [0, 1], label: app }
+  db: { icon: rds, at: [1.8, 1], label: posts table }
+
+steps:
+  - id: slow
+    label: Slow query
+    tag: Problem
+    title: One query, 50 million rows
+    focus: db
+    flows:
+      - { from: app, to: db, kind: request, label: posts by user 42 }
+      - { from: db, to: app, kind: response, label: '20 posts, 3 s later' }
+    metrics: { rows: 50000000, time: 3000 }
+    text: |
+      The posts table has 50 million rows. Loading one user’s posts takes three seconds, because the database reads every row to find the 20 that match. That’s a full table scan.
+    idea: Without an index, finding rows means reading all of them.
+
+  - id: scan
+    label: The scan
+    title: Why it gets worse
+    focus: db
+    text: |
+      A scan’s cost grows with the table, not with the answer. Double the posts and the same query takes twice as long, even though it still returns 20 rows.
+
+      Under load it’s worse: every scan fills the disk and memory with rows nobody wanted, slowing other queries too.
+    idea: Scans grow with the table. Queries should grow with the answer.
+
+  - id: index
+    label: An index
+    title: A sorted lookup
+    focus: db
+    flows:
+      - { from: app, to: db, kind: request, label: posts by user 42 }
+      - { from: db, to: app, kind: response, label: '20 posts, 2 ms' }
+    metrics: { rows: 20, time: 2 }
+    text: |
+      An index on user_id is a sorted copy of that column, with pointers back to the rows. Like a book’s index, it lets the database jump straight to user 42’s entries.
+
+      It’s a tree a few levels deep, so even across billions of rows a lookup takes a handful of steps.
+    idea: An index jumps straight to matching rows; cost grows with the answer, not the table.
+    quiz:
+      type: predict
+      question: A balanced index tree has about 100 entries per level. How many levels does it need to cover 100 million rows?
+      min: 1
+      max: 10
+      step: 1
+      unit: levels
+      answer: 4
+      within: 0
+      explain: 100 × 100 × 100 × 100 = 100 million, so four steps from the top reach any row.
+
+  - id: composite
+    label: Two columns
+    title: Order matters
+    text: |
+      The feed asks for a user’s posts, newest first. An index on (user_id, created_at) holds each user’s posts already sorted by time: one jump, then read the first 20.
+
+      Column order matters. That index also helps queries on user_id alone, but not on created_at alone, just as a phone book sorted by surname then first name can’t find everyone called Sam.
+    idea: A composite index serves queries that use its leading columns.
+    quiz:
+      type: choice
+      question: There’s an index on (user_id, created_at). Which query can it not help?
+      options:
+        - All posts created today, from anyone
+        - Posts by user 42
+        - Posts by user 42, newest first
+        - Posts by user 42 from last week
+      answer: 0
+      explain: The index is sorted by user first. Posts from today are scattered across every user’s section, so it can’t jump to them.
+
+  - id: cost
+    label: The cost
+    title: Indexes slow writes
+    flows:
+      - { from: app, to: db, kind: request, label: new post }
+    text: |
+      Every index is another structure to update on each insert, update and delete, and it takes disk and memory. Five indexes means a write does six things.
+
+      So index for the queries you actually run, and drop indexes nobody uses.
+    idea: Indexes make reads fast and writes slower. Add the ones your queries need.
+
+  - id: recap
+    label: Recap
+    title: Index the questions
+    text: |
+      Without an index, the database scans everything. With one, it jumps to the rows it needs, so queries cost what their answers cost. Put the columns you filter by first, then the ones you sort by, and remember each index taxes every write.
+    idea: Index what you query; every index costs writes.
+    quiz:
+      type: culprit
+      question: A popular page got slow after the table grew. Tap where to look first.
+      answer: db
+      explain: A query that slows down as the table grows is usually scanning. Check its plan, and add the index it needs.

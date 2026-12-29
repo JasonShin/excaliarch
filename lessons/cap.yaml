@@ -1,0 +1,113 @@
+title: The CAP trade-off during network partitions
+summary: When the network splits, a distributed store must choose between answering and being right.
+minutes: 7
+level: Intermediate
+challenge: chat
+
+learn:
+  - { text: What a network partition is, at: partition }
+  - { text: Choosing consistency over availability, at: cp }
+  - { text: Choosing availability over consistency, at: ap }
+  - { text: Picking per feature, at: pick }
+
+nodes:
+  u1: { icon: client, at: [0, 0], label: user in Europe }
+  u2: { icon: client, at: [0, 2], label: user in the US }
+  eu: { icon: dynamo, at: [1.8, 0], label: copy in Europe }
+  us: { icon: dynamo, at: [1.8, 2], label: copy in the US }
+
+steps:
+  - id: copies
+    label: Two copies
+    tag: Problem
+    title: The same data in two places
+    flows:
+      - { from: u1, to: eu, kind: request, label: write }
+      - { from: eu, to: us, kind: request, label: copy }
+    text: |
+      Your data lives in two regions, each copy kept in sync with the other. Users talk to the nearest one. Normally every write is copied across within moments.
+    idea: Distributed data means copies that talk to each other.
+
+  - id: partition
+    label: Partition
+    title: The link between them breaks
+    flows:
+      - { from: u1, to: eu, kind: request, label: write }
+      - { from: u2, to: us, kind: request, label: read }
+    text: |
+      Now the network between the regions fails: a partition. Both copies are running and users can reach them, but they can’t reach each other.
+
+      A user in the US asks for data that just changed in Europe. Partitions are rare, but in a large system, they happen.
+    idea: A partition is when copies are up but can’t talk to each other.
+
+  - id: cp
+    label: Be right
+    title: Refuse rather than be wrong
+    focus: us
+    flows:
+      - { from: u2, to: us, kind: request, label: my balance? }
+      - { from: us, to: u2, kind: response, label: 'try again later' }
+    text: |
+      One choice: the US copy refuses to answer, because it can’t be sure it has the latest data. Users there see errors until the link returns. This keeps data consistent and gives up availability.
+
+      Right for bank balances, stock levels, seat bookings: a wrong answer costs more than no answer.
+    idea: Consistency first means some requests fail during a partition.
+
+  - id: ap
+    label: Keep answering
+    title: Answer with what you have
+    focus: us
+    flows:
+      - { from: u2, to: us, kind: request, label: who’s online? }
+      - { from: us, to: u2, kind: response, label: 'a few seconds old' }
+    text: |
+      The other choice: the US copy answers with what it has, which may be slightly out of date, and the copies catch up when the link returns. This keeps the system available and gives up consistency for a while.
+
+      Right for presence, likes, feeds: slightly stale beats an error page.
+    idea: Availability first means answers may be stale during a partition.
+    quiz:
+      type: choice
+      question: During a partition, which feature should keep answering even if slightly out of date?
+      options:
+        - Showing who’s online in a chat app
+        - Withdrawing money from an account
+        - Selling the last seat at a concert
+        - Charging a card
+      answer: 0
+      explain: Presence a few seconds old harms no one. The others risk double spending or overselling, so they should wait to be sure.
+
+  - id: pick
+    label: Per feature
+    title: Choose for each kind of data
+    text: |
+      CAP isn’t one switch for the whole system. Choose per feature: consistent for money and inventory, available for counters, feeds and presence.
+
+      Even without partitions there’s a smaller version of the trade every day: waiting for copies to agree is slower than answering from the nearest one.
+    idea: Decide consistency or availability per feature, by what a wrong answer costs.
+    quiz:
+      type: choice
+      question: What does the C in CAP mean here?
+      options:
+        - Every read sees the latest write
+        - The data is stored compactly
+        - The system never crashes
+        - All servers are the same size
+      answer: 0
+      explain: Consistency means no stale reads. During a partition you can keep that, or keep answering, not both.
+
+  - id: recap
+    label: Recap
+    title: Right or answering
+    text: |
+      When copies can’t talk, a store either refuses some requests to stay correct, or answers everything and may be stale. Choose per feature, by the cost of a wrong answer versus the cost of no answer.
+    idea: Partitions force a choice; make it on purpose.
+    quiz:
+      type: choice
+      question: A ticketing site must never sell one seat twice. During a partition, what should it do?
+      options:
+        - Refuse bookings it can’t confirm until the copies agree
+        - Keep selling from every copy and fix it later
+        - Turn off all replication
+        - Sell only from a cache
+      answer: 0
+      explain: Selling a seat twice is worse than asking someone to retry. Choose consistency for bookings.

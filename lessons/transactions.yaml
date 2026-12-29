@@ -1,0 +1,127 @@
+title: Transactions and isolation levels
+summary: Group changes so they happen all together or not at all, and stop concurrent ones tripping over each other.
+minutes: 8
+level: Intermediate
+challenge: payments
+
+learn:
+  - { text: What all-or-nothing transactions guarantee, at: atomic }
+  - { text: The lost update problem, at: lost }
+  - { text: What isolation levels allow, at: levels }
+  - { text: Locks and conditional writes, at: fix }
+  - { text: Making retries safe with idempotency keys, at: idem }
+
+nodes:
+  ana: { icon: client, at: [0, 0], label: Ana }
+  ben: { icon: client, at: [0, 2], label: Ben }
+  app: { icon: ecs, at: [1.6, 1], label: payment service }
+  db: { icon: rds, at: [3.2, 1], label: ledger }
+
+steps:
+  - id: transfer
+    label: A transfer
+    tag: Problem
+    title: Two changes that belong together
+    show: [ana, app, db]
+    flows:
+      - { from: app, to: db, kind: request, label: 'Ana −$50' }
+      - { from: app, to: db, kind: request, label: 'Ben +$50' }
+    text: |
+      Moving $50 from Ana to Ben is two changes. If the server crashes between them, $50 vanishes. The books no longer balance.
+    idea: Some changes are only correct together.
+
+  - id: atomic
+    label: All or nothing
+    title: Wrap them in a transaction
+    focus: db
+    flows:
+      - { from: app, to: db, kind: request, label: 'BEGIN · Ana −50 · Ben +50 · COMMIT' }
+      - { from: db, to: app, kind: response, label: committed }
+    text: |
+      A transaction groups the changes. The database applies all of them on COMMIT, or none if anything fails first. A crash halfway leaves no trace.
+
+      Once committed, the change survives crashes too. That’s the A (atomic) and D (durable) of ACID.
+    idea: A transaction is all or nothing.
+
+  - id: lost
+    label: Lost update
+    title: Two people, one row
+    show: [ana, ben, app, db]
+    flows:
+      - { from: ana, to: app, kind: request, label: 'add $30' }
+      - { from: ben, to: app, kind: request, label: 'add $20' }
+      - { from: app, to: db, kind: request, label: 'read 100 · write 130' }
+      - { from: app, to: db, kind: request, label: 'read 100 · write 120' }
+    text: |
+      A shared account holds $100. Ana adds $30 and Ben adds $20 at the same moment. Both requests read 100; one writes 130, then the other writes 120. The final balance is $120, and Ana’s $30 is gone.
+
+      That’s a lost update: two read-then-write steps interleaved.
+    idea: Concurrent read-then-write can silently lose changes.
+    quiz:
+      type: predict
+      question: The balance is $100. Two deposits of $30 and $20 each read the balance, then write their new total, at the same time. If Ben’s write lands last, what’s the final balance?
+      min: 0
+      max: 200
+      step: 10
+      unit: dollars
+      answer: 120
+      within: 0
+      explain: Both read 100. Ana writes 130, then Ben writes 100 + 20 = 120 over it. It should be 150.
+
+  - id: levels
+    label: Isolation
+    title: How much do transactions see of each other?
+    text: |
+      Isolation levels decide which overlaps the database prevents. Read committed, the common default, stops you seeing uncommitted changes but still allows lost updates. Serializable makes transactions behave as if run one at a time, at a cost in speed and retries.
+
+      Know your database’s default, because it’s often weaker than people assume.
+    idea: Stronger isolation prevents more anomalies and costs more throughput.
+
+  - id: fix
+    label: The fixes
+    title: Locks and conditional writes
+    focus: db
+    flows:
+      - { from: app, to: db, kind: request, label: 'SELECT … FOR UPDATE' }
+      - { from: app, to: db, kind: request, label: 'UPDATE … SET balance = balance + 30' }
+    text: |
+      Three common fixes. Let the database do the arithmetic (balance = balance + 30), so there’s no separate read. Lock the row while you work on it (SELECT … FOR UPDATE). Or write only if nothing changed since you read it (a version number check), and retry if it did.
+    idea: Avoid read-then-write races with atomic updates, locks or version checks.
+    quiz:
+      type: choice
+      question: Which change fixes the lost update in the deposit example most simply?
+      options:
+        - UPDATE accounts SET balance = balance + 30
+        - Read the balance twice before writing
+        - Add a cache in front of the database
+        - Retry every write three times
+      answer: 0
+      explain: The database adds 30 to whatever the value is at that moment, in one step, so concurrent deposits can’t overwrite each other.
+
+  - id: idem
+    label: Safe retries
+    title: The same request, twice
+    flows:
+      - { from: ana, to: app, kind: request, label: 'pay $50, key k-91' }
+      - { from: ana, to: app, kind: request, label: 'retry: pay $50, key k-91' }
+      - { from: app, to: ana, kind: response, label: 'already done' }
+    text: |
+      Ana’s phone loses signal after paying, so it retries. Without care, she pays twice. Give each request an idempotency key: the service stores the key with the result, and a repeat with the same key returns the stored result instead of charging again.
+    idea: Idempotency keys make retries safe.
+
+  - id: recap
+    label: Recap
+    title: Together, and in turn
+    text: |
+      Transactions make related changes all-or-nothing and durable. Isolation decides how concurrent transactions interact; defaults often allow lost updates, so use atomic updates, locks or version checks. Idempotency keys make retries safe.
+    idea: Group what belongs together, guard what’s shared, and make retries harmless.
+    quiz:
+      type: choice
+      question: A payment request times out and the client retries. What stops a double charge?
+      options:
+        - An idempotency key stored with the first result
+        - A bigger database
+        - A shorter timeout
+        - Read replicas
+      answer: 0
+      explain: The service sees the same key, knows the payment already happened, and returns the original result.

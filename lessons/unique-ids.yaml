@@ -1,0 +1,120 @@
+title: Generating unique IDs
+summary: Give every record an ID that’s never repeated, without every server asking one counter.
+minutes: 7
+level: Intermediate
+challenge: short-links
+
+learn:
+  - { text: Why one shared counter becomes a bottleneck, at: counter }
+  - { text: Random IDs and their trade-offs, at: random }
+  - { text: Time-ordered IDs built from parts, at: snowflake }
+  - { text: Handing out blocks of IDs, at: blocks }
+  - { text: Turning a number into a short code, at: short }
+
+nodes:
+  a: { icon: lambda, at: [0, -0.2], label: server A }
+  b: { icon: lambda, at: [0, 1], label: server B }
+  c: { icon: lambda, at: [0, 2.2], label: server C }
+  counter: { icon: rds, at: [2, 1], label: shared counter }
+
+steps:
+  - id: need
+    label: The need
+    tag: Problem
+    title: Every link needs a new ID
+    show: [a, b, c]
+    text: |
+      A URL shortener creates 40 new links a second across many servers. Each needs an ID no other link has ever had, or two people get the same short link.
+    idea: IDs must never repeat, even when many servers make them at once.
+
+  - id: counter
+    label: One counter
+    title: Ask a single counter
+    show: [a, b, c, counter]
+    focus: counter
+    flows:
+      - { from: a, to: counter, kind: request, label: next id? }
+      - { from: counter, to: a, kind: response, label: '1001' }
+      - { from: b, to: counter, kind: request, label: next id? }
+      - { from: counter, to: b, kind: response, label: '1002' }
+    text: |
+      A database counter that adds one each time is simple and gives short, ordered IDs. But every new record waits on one machine: it’s a bottleneck and a single point of failure.
+    idea: One counter is simple, but everything waits on it.
+
+  - id: random
+    label: Random IDs
+    title: Make them up locally
+    show: [a, b, c]
+    text: |
+      Each server can generate a random 128-bit ID (a UUID) on its own. The chance of two ever matching is so small it’s ignored in practice. No coordination at all.
+
+      The costs: they’re long, and random order scatters inserts all over an index, which slows writes in some databases.
+    idea: Random IDs need no coordination, but they’re long and unordered.
+    quiz:
+      type: choice
+      question: What’s the main downside of random UUIDs as database keys?
+      options:
+        - They’re long and in random order, so inserts land all over the index
+        - Two servers often generate the same one
+        - They need a central server
+        - They can only be made once a second
+      answer: 0
+      explain: Collisions are practically impossible. The real costs are size and random order, which can make index inserts slower.
+
+  - id: snowflake
+    label: Time-ordered
+    title: Build an ID from parts
+    text: |
+      Another way, made popular by Twitter’s Snowflake: build a 64-bit number from the time in milliseconds, a server number, and a counter that resets each millisecond.
+
+      Each server makes IDs alone, they never clash (different server numbers), and they sort by time, which indexes like.
+    idea: Time + server number + counter gives unique, roughly time-ordered IDs with no coordination.
+    quiz:
+      type: predict
+      question: An ID has a 12-bit counter that resets every millisecond. How many IDs can one server make per millisecond?
+      min: 0
+      max: 10000
+      step: 8
+      unit: IDs
+      answer: 4096
+      within: 0
+      explain: 12 bits count from 0 to 4,095, so 4,096 IDs per millisecond, over 4 million a second per server.
+
+  - id: blocks
+    label: Blocks
+    title: Hand out ranges
+    show: [a, b, c, counter]
+    flows:
+      - { from: a, to: counter, kind: request, label: 'give me 1,000 ids' }
+      - { from: counter, to: a, kind: response, label: '5001–6000' }
+    text: |
+      A middle way: servers ask the counter for a block of 1,000 IDs at a time and hand them out locally. The counter is asked a thousand times less often, and IDs stay short.
+
+      If a server restarts, the rest of its block is skipped. Gaps are fine; repeats aren’t.
+    idea: Fetch IDs in blocks to keep them short without a bottleneck.
+
+  - id: short
+    label: Short codes
+    title: From number to code
+    text: |
+      A short link shows the ID in base 62 (a–z, A–Z, 0–9). Seven characters give 62⁷, about 3.5 trillion codes.
+
+      Sequential codes are guessable, so some services shuffle the number first, so codes look random but still never repeat.
+    idea: Base 62 turns big numbers into short codes.
+
+  - id: recap
+    label: Recap
+    title: Unique without waiting
+    text: |
+      A single counter is simple but a bottleneck. Random UUIDs need no coordination but are long. Time-based IDs are unique and sortable. Blocks keep IDs short with little coordination.
+    idea: 'Choose by what matters: length, order, or zero coordination.'
+    quiz:
+      type: choice
+      question: You need short, unique IDs from 50 servers, with as little coordination as possible. Which fits best?
+      options:
+        - Each server takes blocks of IDs from a counter
+        - Every server asks the counter for each ID
+        - Each server counts from 1 on its own
+        - Use the current time in seconds
+      answer: 0
+      explain: Blocks keep IDs short, and the counter is asked rarely. Counting alone repeats IDs; seconds repeat within a second.

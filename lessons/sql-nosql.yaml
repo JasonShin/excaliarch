@@ -1,0 +1,128 @@
+title: Choosing SQL and NoSQL databases
+summary: Pick a database by how you’ll read and write the data, not by fashion.
+minutes: 8
+level: Beginner
+challenge: short-links
+
+learn:
+  - { text: What relational databases are good at, at: sql }
+  - { text: How key-value stores scale, at: kv }
+  - { text: Designing a key-value table around its queries, at: access }
+  - { text: 'When documents, search or analytics stores fit', at: others }
+  - { text: Using more than one database, at: both }
+
+nodes:
+  app: { icon: ecs, at: [0, 1], label: app }
+  sql: { icon: rds, at: [1.6, 0], label: SQL database }
+  kv: { icon: dynamo, at: [1.6, 2], label: key-value store }
+  search: { icon: opensearch, at: [3.2, 0], label: search index }
+  lake: { icon: s3, at: [3.2, 2], label: data lake }
+
+steps:
+  - id: choice
+    label: The choice
+    tag: Problem
+    title: Which database?
+    show: [app, sql, kv]
+    text: |
+      Every design has a moment where you pick a database. Relational (SQL) or NoSQL? The honest answer is: it depends on the questions you’ll ask the data.
+
+      Start from the reads and writes, then pick the store that answers them cheaply at your scale.
+    idea: Choose a database by its access patterns.
+
+  - id: sql
+    label: Relational
+    title: Tables, joins and transactions
+    focus: sql
+    flows:
+      - { from: app, to: sql, kind: request, label: 'orders JOIN customers WHERE …' }
+      - { from: sql, to: app, kind: response, label: rows }
+    text: |
+      A relational database keeps data in tables with a fixed schema. You can join tables, filter on any column, and change several rows in one transaction that either all happens or none of it does.
+
+      That flexibility suits data with many relationships and questions you can’t predict: orders, accounts, ledgers. Its limit is writes: one primary handles them, so huge write volumes need sharding.
+    idea: Relational databases give flexible queries and transactions; writes scale up more than out.
+
+  - id: kv
+    label: Key-value
+    title: Find by key, at any scale
+    focus: kv
+    flows:
+      - { from: app, to: kv, kind: request, label: get link abc123 }
+      - { from: kv, to: app, kind: response, label: 'https://…' }
+    text: |
+      A key-value store, like DynamoDB, finds an item by its key. Keys are spread across many partitions, so reads and writes scale out almost without limit, at a steady few milliseconds.
+
+      The price: you can only ask the questions you designed the keys for. No ad-hoc joins.
+    idea: Key-value stores scale reads and writes by partition key, for questions you planned.
+    quiz:
+      type: choice
+      question: A URL shortener looks up each short code tens of thousands of times a second. Which store fits best?
+      options:
+        - A key-value store keyed by short code
+        - A relational database with joins
+        - A search index
+        - Files in object storage
+      answer: 0
+      explain: Every redirect is one lookup by one key. A key-value store does exactly that, spread over partitions, at any volume.
+
+  - id: access
+    label: Access patterns
+    title: Design keys around questions
+    focus: kv
+    text: |
+      In a key-value store you list your questions first. Messages in a chat: by conversation, newest first. So the partition key is the conversation id and the sort key is the time.
+
+      Need another question, like messages by user? Add a second index or a second table. Data is often stored twice, on purpose.
+    idea: In key-value stores, the key is the query. Duplicate data to answer more questions.
+    quiz:
+      type: choice
+      question: You store chat messages to load a conversation, newest first. What should the partition key be?
+      options:
+        - The conversation id, with the message time as the sort key
+        - The message text
+        - A random number
+        - The sender’s name
+      answer: 0
+      explain: All messages for a conversation share a partition and are sorted by time, so loading the latest page is one fast query.
+
+  - id: others
+    label: Other kinds
+    title: Search and analytics
+    show: [app, sql, kv, search, lake]
+    focus: search
+    text: |
+      Some questions need a specialised store. Free-text search ("posts mentioning coffee") needs a search index. Big reports over months of events need a data lake of files queried in bulk.
+
+      These usually hold copies of data whose source of truth lives elsewhere.
+    idea: Search and analytics get their own stores, fed from the main one.
+
+  - id: both
+    label: More than one
+    title: Each job, its own store
+    flows:
+      - { from: app, to: sql, kind: request, label: place order }
+      - { from: app, to: kv, kind: request, label: session lookup }
+      - { from: kv, to: search, kind: request, label: 'copy for search' }
+    text: |
+      Real systems often mix stores: orders in SQL for transactions, sessions and carts in a key-value store for speed, a search index for search, a data lake for reports.
+
+      Each extra store is another thing to run and keep in sync, so add one when a real access pattern needs it.
+    idea: Use the store that fits each access pattern, and no more stores than that.
+
+  - id: recap
+    label: Recap
+    title: Questions first
+    text: |
+      Relational: flexible queries, joins and transactions, with writes scaling up. Key-value: simple lookups that scale out without limit, if you design keys around your questions. Search and analytics: specialised copies.
+    idea: List the reads and writes, then pick the store that answers them cheaply.
+    quiz:
+      type: choice
+      question: A ledger must move money between accounts so the books always balance. Which store fits?
+      options:
+        - A relational database, for multi-row transactions
+        - A search index
+        - A cache
+        - A data lake
+      answer: 0
+      explain: A transfer changes two rows that must change together. Relational transactions guarantee that all of it happens or none of it does.
