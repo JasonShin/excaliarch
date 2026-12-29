@@ -1,0 +1,142 @@
+title: 'Case study: messaging'
+summary: Deliver messages in order, instantly to people online and by notification to those who aren’t.
+minutes: 9
+level: Intermediate
+challenge: chat
+
+learn:
+  - { text: Long-lived connections through a socket gateway, at: sockets }
+  - { text: Saving before delivering, at: save }
+  - { text: Ordering per conversation with a partitioned stream, at: order }
+  - { text: Finding recipients’ connections, at: presence }
+  - { text: Offline delivery and what breaks, at: breaks }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  ws: { icon: ws, at: [1.3, 1], label: socket gateway }
+  msg: { icon: ecs, at: [2.6, 1], label: message service }
+  db: { icon: dynamo, at: [3.9, -0.2], label: messages }
+  stream: { icon: kinesis, at: [3.9, 1], label: by conversation }
+  workers: { icon: ecs, at: [5.2, 1], label: delivery workers }
+  presence: { icon: redis, at: [2.6, 2.3], label: presence }
+  offline: { icon: sqs, at: [5.2, 2.3], label: offline queue }
+
+steps:
+  - id: brief
+    label: The brief
+    tag: Problem
+    title: Instant, ordered, never lost
+    show: [users]
+    text: |
+      One-to-one and group chats of up to 500. 50 million daily users sending 40 messages each, 10 million connections open at once. Deliver instantly to people online, notify people offline, and never lose a message once it shows as sent.
+    idea: Instant, ordered and durable, at the same time.
+    quiz:
+      type: predict
+      question: 50 million users send 40 messages a day each. About how many messages a second, on average?
+      min: 0
+      max: 50000
+      step: 1000
+      unit: per second
+      answer: 23000
+      within: 1000
+      explain: 2 billion a day ÷ 86,400 seconds ≈ 23,000 messages a second, with peaks higher.
+
+  - id: sockets
+    label: Connections
+    title: Keep a socket open
+    show: [users, ws]
+    focus: ws
+    flows:
+      - { from: users, to: ws, kind: handshake, label: open WebSocket }
+      - { from: users, to: ws, kind: request, label: send message }
+    text: |
+      Polling can’t deliver instantly to 10 million people. Each app keeps a WebSocket open to a socket gateway, which holds the connections and passes messages in and out.
+    idea: Instant delivery at this scale needs long-lived connections.
+
+  - id: save
+    label: Save first
+    title: Durable before anything else
+    show: [users, ws, msg, db]
+    focus: db
+    flows:
+      - { from: ws, to: msg, kind: request, label: send }
+      - { from: msg, to: db, kind: request, label: save message }
+      - { from: msg, to: ws, kind: response, label: sent ✓ }
+    text: |
+      The message service saves the message to a store partitioned by conversation, and only then shows the tick. Whatever fails after this point, the message exists and can be delivered later.
+    idea: Save, then acknowledge. "Sent" must mean "stored".
+
+  - id: order
+    label: Ordering
+    title: In order, per conversation
+    show: [users, ws, msg, db, stream, workers]
+    flows:
+      - { from: msg, to: stream, kind: request, label: 'event (key: conversation)' }
+      - { from: stream, to: workers, kind: request, label: in order }
+    text: |
+      The message also goes onto a stream partitioned by conversation id. Every message in one conversation lands in the same partition, so delivery workers read them in the order they were sent. Different conversations proceed in parallel.
+    idea: 'Partition by conversation: ordered within it, parallel across them.'
+    quiz:
+      type: choice
+      question: Why partition the stream by conversation id?
+      options:
+        - Messages in a conversation stay in order, while conversations run in parallel
+        - It encrypts the messages
+        - It removes the need to save messages
+        - Users can only have one conversation
+      answer: 0
+      explain: A partition keeps order. Keying by conversation keeps each chat’s messages in sequence without forcing one global order.
+
+  - id: presence
+    label: Presence
+    title: Who’s online, and where?
+    show: [users, ws, msg, db, stream, workers, presence]
+    focus: presence
+    flows:
+      - { from: workers, to: presence, kind: request, label: where is Ana? }
+      - { from: presence, to: workers, kind: response, label: gateway 4 }
+      - { from: workers, to: ws, kind: request, label: push to Ana }
+      - { from: ws, to: users, kind: response, label: new message }
+    text: |
+      Workers look up each recipient in a presence store: which gateway holds their connection, kept fresh by heartbeats. Online recipients get the message pushed through that gateway, on every open device.
+    idea: Presence maps each user to the gateways holding their connections.
+
+  - id: breaks
+    label: Offline
+    tag: Case
+    title: Recipients who aren’t online
+    show: [users, ws, msg, db, stream, workers, presence, offline]
+    focus: offline
+    flows:
+      - { from: workers, to: offline, kind: request, label: 'Ben is offline: notify' }
+    text: |
+      Offline recipients go onto a queue, and a notifier sends push notifications in the background. When they open the app, they load missed messages from the store.
+    idea: Offline delivery is background work on a queue; history comes from the store.
+    quiz:
+      type: breaks
+      design: chat
+      question: The delivery workers crash. What happens to new messages?
+      options:
+        - They’re saved and wait in the stream; delivery resumes when workers return
+        - They’re lost
+        - Nobody can send messages
+        - They’re delivered out of order forever
+      answer: 0
+      explain: Messages are stored and queued in the stream before workers touch them. When workers recover, they pick up where they left off.
+
+  - id: recap
+    label: Recap
+    title: The whole picture
+    text: |
+      Sockets for instant delivery, save before acknowledging, a stream partitioned by conversation for order, presence to find connections, and a queue for offline notifications. Each part maps to a word in the brief: instant, ordered, never lost.
+    idea: Durable first, then fast, then everything else in the background.
+    quiz:
+      type: order
+      question: Put a message’s journey in order.
+      items:
+        - The app sends it over the WebSocket
+        - The message service saves it
+        - The sender sees the tick
+        - A worker reads it from the stream
+        - It’s pushed to the recipient’s connection
+      explain: Saving comes before the tick, so “sent” means stored. Delivery follows from the stream, in order.

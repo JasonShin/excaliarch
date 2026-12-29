@@ -1,0 +1,137 @@
+title: 'Case study: URL shortener'
+summary: Put the course together on a classic problem, with a hundred reads for every write.
+minutes: 9
+level: Beginner
+challenge: short-links
+
+learn:
+  - { text: Reading the numbers into the design, at: numbers }
+  - { text: A key-value store keyed by code, at: store }
+  - { text: Two layers of caching for reads, at: cache }
+  - { text: Counting clicks off the redirect path, at: clicks }
+  - { text: What happens when the cache fails, at: breaks }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  cdn: { icon: cloudfront, at: [1.2, 1], label: CDN }
+  api: { icon: apigw, at: [2.4, 1], label: API gateway }
+  app: { icon: lambda, at: [3.6, 1], label: link service }
+  cache: { icon: redis, at: [4.8, -0.2], label: hot links }
+  db: { icon: dynamo, at: [4.8, 1], label: links by code }
+  stream: { icon: kinesis, at: [3.6, 2.3], label: clicks }
+  counter: { icon: lambda, at: [4.8, 2.3], label: click counter }
+
+steps:
+  - id: brief
+    label: The brief
+    tag: Problem
+    title: Short links, fast redirects
+    show: [users]
+    text: |
+      Turn long links into short codes and redirect people fast. 100 million new links a month, 100 redirects for every link created, redirects under 100 ms, and redirects keep working if click counting breaks.
+    idea: Read the brief for ratios and limits; they shape everything.
+
+  - id: numbers
+    label: Numbers
+    title: From the brief to rates
+    text: |
+      100 million links a month ÷ 2.6 million seconds ≈ 40 new links a second. Reads are 100 times that: about 4,000 redirects a second on average, more at peaks. Each link is small, so storage grows slowly.
+
+      The design is about reads.
+    idea: 'About 40 writes and 4,000 reads a second: optimise the read path.'
+    quiz:
+      type: predict
+      question: 40 new links a second, and 100 redirects for every link created. About how many redirects a second?
+      min: 0
+      max: 10000
+      step: 100
+      unit: per second
+      answer: 4000
+      within: 0
+      explain: 40 × 100 = 4,000 redirects a second on average.
+
+  - id: store
+    label: The store
+    title: One lookup by code
+    show: [users, api, app, db]
+    focus: db
+    flows:
+      - { from: users, to: api, kind: request, label: GET /abc123 }
+      - { from: api, to: app, kind: request, label: route }
+      - { from: app, to: db, kind: request, label: get abc123 }
+      - { from: db, to: app, kind: response, label: long URL }
+      - { from: app, to: users, kind: response, label: 301 redirect }
+    text: |
+      Every redirect is one lookup by code, so a key-value store keyed by code fits: steady single-digit milliseconds at any volume, partitions spreading load. Ordinary eventually consistent reads are fine: a link a second old can miss once.
+
+      Codes come from blocks of IDs in base 62, so they’re short and never repeat.
+    idea: Key-value store, keyed by code; IDs from blocks, shown in base 62.
+
+  - id: cache
+    label: Caching
+    title: Most redirects never reach the store
+    show: [users, cdn, api, app, cache, db]
+    flows:
+      - { from: users, to: cdn, kind: request, label: GET /abc123 }
+      - { from: cdn, to: users, kind: response, label: cached redirect }
+      - { from: app, to: cache, kind: request, label: abc123? }
+      - { from: cache, to: app, kind: response, label: hit }
+    text: |
+      Popular links are read constantly. The CDN caches redirects near users, and a Redis cache of hot links sits beside the link service. Most requests never reach the store.
+    idea: 'Cache at the edge and beside the service: a few links take most of the traffic.'
+
+  - id: clicks
+    label: Clicks
+    title: Count without slowing redirects
+    show: [users, cdn, api, app, cache, db, stream, counter]
+    focus: stream
+    flows:
+      - { from: app, to: stream, kind: request, label: click event }
+      - { from: stream, to: counter, kind: request, label: batch }
+    text: |
+      Counting clicks must never slow or break a redirect. The link service drops a click event on a stream and answers at once; a separate worker counts in batches.
+
+      If the counter breaks, counts fall behind and catch up later. Redirects carry on, as the brief required.
+    idea: Put side work on a stream, off the critical path.
+    quiz:
+      type: culprit
+      question: The brief says redirects must keep working if counting breaks. Tap the part that makes that possible.
+      answer: stream
+      explain: The stream sits between redirects and counting. The link service only drops an event on it, so a broken counter can’t slow or stop redirects.
+
+  - id: breaks
+    label: What breaks?
+    tag: Case
+    title: Losing the cache
+    focus: cache
+    text: |
+      Caches are fast memory, and can be lost. Check the design degrades rather than breaks.
+    idea: A cache failure should cost speed, not correctness.
+    quiz:
+      type: breaks
+      design: short-links
+      question: The hot-links cache goes down. What happens?
+      options:
+        - Redirects keep working, slower, as lookups fall through to the store
+        - Every redirect fails
+        - Links are lost
+        - Only new links fail
+      answer: 0
+      explain: The link service falls back to the key-value store, which can take the load. Speed drops; correctness doesn’t.
+
+  - id: recap
+    label: Recap
+    title: The whole picture
+    text: |
+      40 writes and 4,000 reads a second: a key-value store keyed by code, IDs from blocks in base 62, caching at the CDN and in Redis, and clicks counted off a stream. Each choice traces back to a number or a requirement in the brief.
+    idea: Every box should answer something in the brief.
+    quiz:
+      type: choice
+      question: Why use ordinary (eventually consistent) reads for redirects?
+      options:
+        - They’re cheaper and faster, and a link seconds old missing once is acceptable
+        - Strong reads can’t find keys
+        - Eventually consistent reads never miss
+        - The brief requires strong reads
+      answer: 0
+      explain: Strong reads cost more on the busiest path. A brand-new link rarely gets clicked in its first second, and a retry finds it.
