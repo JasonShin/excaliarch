@@ -1,0 +1,137 @@
+title: Batch and stream processing
+summary: Process data in big scheduled jobs or continuously as it arrives, depending on how fresh it must be.
+minutes: 8
+level: Intermediate
+challenge: clickstream
+
+learn:
+  - { text: What batch processing is good at, at: batch }
+  - { text: How stream processing keeps results fresh, at: stream }
+  - { text: Windows for counting over time, at: windows }
+  - { text: Running both paths together, at: both }
+  - { text: What happens when the batch store is down, at: breaks }
+
+metrics:
+  - { id: fresh, label: Dashboard freshness, unit: min }
+
+nodes:
+  apps: { icon: client, at: [0, 1], label: apps }
+  stream: { icon: kinesis, at: [1.4, 1], label: event stream }
+  live: { icon: lambda, at: [2.8, -0.2], label: live aggregator }
+  counts: { icon: redis, at: [4.2, -0.2], label: live counts }
+  lake: { icon: s3, at: [2.8, 2.2], label: raw events }
+  query: { icon: athena, at: [4.2, 2.2], label: nightly reports }
+
+steps:
+  - id: events
+    label: Events
+    tag: Problem
+    title: A billion events a day
+    show: [apps, stream]
+    flows:
+      - { from: apps, to: stream, kind: request, label: click }
+      - { from: apps, to: stream, kind: request, label: view }
+    text: |
+      Apps send a billion events a day. Product wants a live dashboard of the last minute, and analysts want reports over the last year. One way of processing won’t serve both.
+    idea: How fresh results must be decides how to process data.
+
+  - id: batch
+    label: Batch
+    title: All of it, on a schedule
+    show: [apps, stream, lake, query]
+    focus: query
+    flows:
+      - { from: stream, to: lake, kind: request, label: files every few minutes }
+      - { from: lake, to: query, kind: request, label: nightly job }
+    metrics: { fresh: 1440 }
+    text: |
+      Batch processing stores raw events as files, then runs big jobs over them on a schedule. It’s simple, cheap per event, and easy to rerun when logic changes: just process the files again.
+
+      The cost is freshness: tonight’s report covers up to last night.
+    idea: Batch is cheap, simple and repeatable, but results arrive late.
+
+  - id: stream
+    label: Stream
+    title: Results as events arrive
+    show: [apps, stream, live, counts, lake, query]
+    focus: live
+    flows:
+      - { from: stream, to: live, kind: request, label: events as they come }
+      - { from: live, to: counts, kind: request, label: update counts }
+    metrics: { fresh: 0.1 }
+    text: |
+      Stream processing handles each event moments after it happens, keeping running results up to date. The dashboard shows the last minute, seconds old.
+
+      It’s harder: state lives in the processor, late and duplicate events must be handled, and fixing logic means replaying.
+    idea: Streaming gives fresh results, at the cost of more moving parts.
+
+  - id: windows
+    label: Windows
+    title: Counting “per minute”
+    text: |
+      "Views per minute" needs windows: group events into one-minute buckets by when they happened, not when they arrived. Events arrive late from phones that were offline, so windows stay open a little while for stragglers.
+    idea: Count by event time in windows, and allow for late arrivals.
+    quiz:
+      type: choice
+      question: A phone was offline and sends yesterday’s events today. How should a per-minute count handle them?
+      options:
+        - Count them in the minute they happened, if that window still accepts late events
+        - Count them in the current minute
+        - Throw them away silently
+        - Count them twice to be safe
+      answer: 0
+      explain: Grouping by event time keeps counts truthful. Windows wait a little for late events; very late ones go to the batch path instead.
+
+  - id: both
+    label: Both
+    title: Fast now, exact later
+    text: |
+      Most systems run both from the same stream: a streaming path for live, approximate numbers, and a batch path over raw files for exact reports and reprocessing. The raw files are the source of truth.
+    idea: Stream for freshness, batch for completeness, both from the same events.
+    quiz:
+      type: choice
+      question: Which belongs on the batch path?
+      options:
+        - A yearly revenue report that must be exact
+        - A live count of people on the site right now
+        - A fraud alert within seconds
+        - A typing indicator
+      answer: 0
+      explain: Exact, large reports suit scheduled jobs over all the raw data. The others need results within seconds, so they stream.
+
+  - id: breaks
+    label: What breaks?
+    tag: Case
+    title: The raw events store is down
+    focus: lake
+    text: |
+      The stream sits between the apps and both paths, so a problem in one path doesn’t lose events.
+    idea: A buffer in front of each path keeps one failure from losing data.
+    quiz:
+      type: breaks
+      design: clickstream
+      question: In the clickstream design, the raw events bucket goes down. What happens?
+      options:
+        - Analyst queries fall behind while events wait in the stream; nothing is lost
+        - Every event is lost
+        - The live dashboard stops
+        - Apps can’t send events
+      answer: 0
+      explain: The stream holds events until the bucket is back, so the batch path catches up. The live path reads the stream separately.
+
+  - id: recap
+    label: Recap
+    title: Fresh or complete
+    text: |
+      Batch: scheduled jobs over stored files, cheap and easy to rerun, results hours old. Stream: continuous processing, results in seconds, more to manage. Most systems do both from one stream, with raw files as the record.
+    idea: Choose by freshness; keep the raw events either way.
+    quiz:
+      type: choice
+      question: Why keep raw events in files even with a streaming pipeline?
+      options:
+        - So you can reprocess history when logic changes or a bug is found
+        - Because streams can’t hold events at all
+        - To make the dashboard faster
+        - Because files are required by law
+      answer: 0
+      explain: Raw files let you rerun any calculation over all history. Streams usually keep events for days, not years.

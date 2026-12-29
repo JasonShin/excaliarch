@@ -1,0 +1,111 @@
+title: Distributed workflows with sagas
+summary: Keep a multi-step process correct across services, without one big transaction.
+minutes: 8
+level: Advanced
+challenge: tickets
+
+learn:
+  - { text: Why one transaction can’t span services, at: problem }
+  - { text: Steps with compensating actions, at: saga }
+  - { text: Undoing in reverse when a step fails, at: undo }
+  - { text: Orchestration vs choreography, at: styles }
+  - { text: Why every step must be safe to retry, at: retry }
+
+nodes:
+  flow: { icon: stepfn, at: [0, 1], label: checkout flow }
+  seats: { icon: ecs, at: [1.8, -0.3], label: seat service }
+  pay: { icon: psp, at: [1.8, 1], label: payments }
+  tickets: { icon: lambda, at: [1.8, 2.3], label: ticket issuer }
+
+steps:
+  - id: problem
+    label: The problem
+    tag: Problem
+    title: Three services, one purchase
+    text: |
+      Buying a ticket means holding a seat, charging the card, and issuing the ticket, each in a different service with its own database. If the charge fails after the seat is held, the seat must be released.
+
+      There’s no single database transaction across all three.
+    idea: A process spanning services can’t be one transaction.
+
+  - id: saga
+    label: A saga
+    title: Steps, each with an undo
+    focus: flow
+    flows:
+      - { from: flow, to: seats, kind: request, label: hold seat 12A }
+      - { from: seats, to: flow, kind: response, label: held }
+      - { from: flow, to: pay, kind: request, label: charge $80 }
+      - { from: pay, to: flow, kind: response, label: approved }
+      - { from: flow, to: tickets, kind: request, label: issue ticket }
+    text: |
+      A saga runs the process as a series of local steps, each committing in its own service. For every step there’s a compensating action that undoes it: hold seat ↔ release seat, charge ↔ refund.
+    idea: A saga is a sequence of local steps, each with a compensating action.
+
+  - id: undo
+    label: Undo
+    title: When a step fails
+    focus: pay
+    flows:
+      - { from: flow, to: pay, kind: request, label: charge $80 }
+      - { from: pay, to: flow, kind: response, label: declined }
+      - { from: flow, to: seats, kind: request, label: release seat 12A }
+    text: |
+      The card is declined. The saga runs the compensations for the steps already done, in reverse: release the seat. The system ends up consistent, just not instantly; for a moment the seat was held.
+    idea: On failure, compensate completed steps in reverse order.
+    quiz:
+      type: order
+      question: A saga holds a seat, charges the card, then fails to issue the ticket. Put the recovery in order.
+      items:
+        - Issuing the ticket fails
+        - Refund the charge
+        - Release the seat
+        - Tell the buyer it didn’t go through
+      explain: Undo the most recent completed step first (the charge), then the one before (the seat), then report back.
+
+  - id: styles
+    label: Two styles
+    title: A conductor, or a dance
+    text: |
+      Orchestration: one coordinator (like a workflow engine) tells each service what to do and tracks progress. Easy to follow and monitor.
+
+      Choreography: each service reacts to events from the others ("seat held" triggers the charge). Fewer central parts, but the flow is spread across services and harder to see.
+    idea: Orchestration is easier to follow; choreography couples services less.
+    quiz:
+      type: choice
+      question: A checkout with five steps, timeouts and refunds needs to be easy to monitor and debug. Which style fits?
+      options:
+        - Orchestration with a workflow engine
+        - Choreography through events only
+        - One shared database transaction
+        - No coordination at all
+      answer: 0
+      explain: A coordinator records each step, so you can see where every checkout is, retry it, and handle timeouts in one place.
+
+  - id: retry
+    label: Retries
+    title: Every step, safe to repeat
+    flows:
+      - { from: flow, to: pay, kind: request, label: 'charge $80, key order-77' }
+      - { from: flow, to: pay, kind: request, label: 'retry: same key' }
+      - { from: pay, to: flow, kind: response, label: already charged }
+    text: |
+      Workflows retry steps after timeouts, so a step can run twice. Each must be idempotent (an idempotency key on the charge) and so must each compensation (releasing an already released seat does nothing).
+    idea: Make every step and every undo idempotent.
+
+  - id: recap
+    label: Recap
+    title: Correct, eventually
+    text: |
+      Sagas replace one big transaction with local steps and compensations. On failure, undo completed steps in reverse. Orchestrate for visibility, choreograph for looser coupling, and make every step safe to retry.
+    idea: Design the undo path as carefully as the happy path.
+    quiz:
+      type: choice
+      question: What does a compensating action do?
+      options:
+        - Undoes the effect of an earlier step that already committed
+        - Makes a step run faster
+        - Locks all databases until the saga ends
+        - Deletes the saga’s logs
+      answer: 0
+      explain: Since each step committed locally, the only way back is another action that reverses it, like a refund for a charge.

@@ -1,0 +1,118 @@
+title: Monoliths and microservices
+summary: One deployable app or many small services? The trade is simplicity against independence.
+minutes: 8
+level: Intermediate
+challenge: social-feed
+
+learn:
+  - { text: What a monolith does well, at: mono }
+  - { text: Where monoliths start to hurt, at: pain }
+  - { text: 'What microservices give, and what they cost', at: micro }
+  - { text: Drawing service boundaries, at: bounds }
+  - { text: Moving gradually, at: strangler }
+
+nodes:
+  users: { icon: client, at: [0, 1], label: users }
+  mono: { icon: ec2, at: [1.6, 1], label: one app }
+  gw: { icon: apigw, at: [1.6, -0.2], label: API gateway }
+  posts: { icon: ecs, at: [3.2, -0.5], label: posts }
+  feed: { icon: ecs, at: [3.2, 0.8], label: timelines }
+  search: { icon: ecs, at: [3.2, 2.1], label: search }
+  db: { icon: rds, at: [3.2, 2.1], label: one database }
+
+steps:
+  - id: mono
+    label: Monolith
+    tag: Problem
+    title: One app does everything
+    show: [users, mono, db]
+    flows:
+      - { from: users, to: mono, kind: request, label: any request }
+      - { from: mono, to: db, kind: request, label: query }
+    text: |
+      Most products start as one app: one codebase, one deploy, one database. Calls between parts are function calls; a change across features is one commit; debugging is one process.
+
+      For a small team, that’s the fastest way to build.
+    idea: A monolith is simple to build, test, deploy and debug.
+
+  - id: pain
+    label: Growing pains
+    title: When it gets crowded
+    focus: mono
+    text: |
+      Years later, 80 engineers share the codebase. Every deploy carries everyone’s changes, so one bug blocks all releases. Search needs lots of memory, the feed needs lots of CPU, but they can only scale together. A crash in one feature takes down all of them.
+    idea: Monoliths hurt when many teams, scaling needs and failure modes share one deploy.
+    quiz:
+      type: choice
+      question: Which is a real sign a monolith should be split?
+      options:
+        - Many teams block each other’s releases, and parts need very different scaling
+        - The codebase has more than one file
+        - The team has three engineers
+        - It uses a relational database
+      answer: 0
+      explain: Splitting pays off when independent teams and very different workloads are fighting over one deploy. For a small team it mostly adds overhead.
+
+  - id: micro
+    label: Microservices
+    title: Many small services
+    show: [users, gw, posts, feed, search]
+    flows:
+      - { from: users, to: gw, kind: request, label: request }
+      - { from: gw, to: feed, kind: request, label: load feed }
+      - { from: feed, to: posts, kind: request, label: post details }
+    text: |
+      Split by business capability: posts, timelines, search, each owned by one team, with its own data, deployed and scaled on its own. A bug in search no longer stops posting.
+
+      The cost: function calls become network calls that can fail or slow down, data is spread out, and you need good monitoring, tracing and deploy tooling.
+    idea: Microservices buy team and scaling independence with network and operational complexity.
+
+  - id: bounds
+    label: Boundaries
+    title: Split along the business
+    text: |
+      Good boundaries follow what changes together: each service owns one capability and its data, and others ask it through its API, never by reading its tables.
+
+      If every feature needs changes in five services at once, the boundaries are wrong: you have a distributed monolith, with the costs of both.
+    idea: A service owns its data. If features always span many services, the split is wrong.
+    quiz:
+      type: choice
+      question: The timeline service needs a post’s text, which the post service owns. What should it do?
+      options:
+        - Call the post service’s API, or keep a copy fed by its events
+        - Read the post service’s database tables directly
+        - Copy the post service’s code
+        - Ask users to send the text again
+      answer: 0
+      explain: Reading another service’s tables ties them together forever. Its API, or its published events, keep each free to change its storage.
+
+  - id: strangler
+    label: Moving over
+    title: Peel off one piece at a time
+    show: [users, gw, mono, search]
+    flows:
+      - { from: users, to: gw, kind: request, label: request }
+      - { from: gw, to: search, kind: request, label: '/search → new service' }
+      - { from: gw, to: mono, kind: request, label: everything else }
+    text: |
+      Rewriting everything at once rarely ends well. Instead, put a gateway in front and move one capability at a time to a new service, routing its paths there. The monolith shrinks as pieces move out.
+
+      This is the strangler pattern, after vines that slowly grow around a tree.
+    idea: Migrate gradually behind a gateway, one capability at a time.
+
+  - id: recap
+    label: Recap
+    title: Start simple, split with reason
+    text: |
+      A monolith is the right start: simple and fast to change. Split when teams block each other or parts need different scaling, along business capabilities that own their data, gradually behind a gateway.
+    idea: Microservices solve organisational and scaling problems; don’t adopt them before you have those problems.
+    quiz:
+      type: choice
+      question: A new startup with four engineers is building its first product. What should it choose?
+      options:
+        - A well-structured monolith
+        - Twenty microservices from day one
+        - One service per engineer
+        - A microservice per database table
+      answer: 0
+      explain: With one small team, the overhead of many services slows everything down. Keep clean modules inside one app, and split later if needed.

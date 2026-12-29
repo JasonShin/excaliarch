@@ -1,0 +1,110 @@
+title: Service discovery and gateways
+summary: How services find each other as they move, and how one front door handles what every request needs.
+minutes: 7
+level: Intermediate
+challenge: short-links
+
+learn:
+  - { text: Why hard-coded addresses break, at: moving }
+  - { text: How a registry lets services find each other, at: registry }
+  - { text: What an API gateway does at the front, at: gateway }
+  - { text: Keeping the gateway thin, at: thin }
+
+nodes:
+  client: { icon: client, at: [0, 1], label: apps }
+  gw: { icon: apigw, at: [1.4, 1], label: API gateway }
+  auth: { icon: cognito, at: [1.4, -0.3], label: auth }
+  orders: { icon: ecs, at: [2.9, 0.3], label: orders service }
+  billing: { icon: ecs, at: [2.9, 1.8], label: billing service }
+  registry: { icon: dns, at: [4.3, 1], label: service registry }
+
+steps:
+  - id: moving
+    label: Moving targets
+    tag: Problem
+    title: Addresses keep changing
+    show: [orders, billing]
+    flows:
+      - { from: orders, to: billing, kind: request, label: 'call 10.0.3.17?' }
+    text: |
+      Orders needs to call billing. Billing runs on containers that come and go: autoscaling adds some, deploys replace others, failures remove them. Yesterday’s address is wrong today.
+
+      Hard-coding addresses breaks the moment anything moves.
+    idea: In a dynamic system, services can’t be found by fixed addresses.
+
+  - id: registry
+    label: Registry
+    title: Look it up by name
+    show: [orders, billing, registry]
+    focus: registry
+    flows:
+      - { from: billing, to: registry, kind: request, label: 'I’m billing, at 10.0.5.2' }
+      - { from: orders, to: registry, kind: request, label: where is billing? }
+      - { from: registry, to: orders, kind: response, label: '10.0.5.2, 10.0.5.9' }
+      - { from: orders, to: billing, kind: request, label: call }
+    text: |
+      Each instance registers itself when it starts and is removed when health checks fail. Callers ask by name and get the current healthy addresses.
+
+      In practice this is often DNS names inside the platform (Kubernetes services, cloud service discovery) or a load balancer per service, so code just calls billing.internal.
+    idea: Services register on start; callers look them up by name.
+    quiz:
+      type: choice
+      question: Why do services register themselves, rather than being listed in a config file?
+      options:
+        - Instances start and stop constantly, so the list must update itself
+        - Config files can’t hold addresses
+        - Registration makes calls faster
+        - It encrypts the traffic
+      answer: 0
+      explain: With autoscaling and deploys, the set of instances changes all the time. Self-registration plus health checks keeps the list current.
+
+  - id: gateway
+    label: Gateway
+    title: One front door for clients
+    show: [client, gw, auth, orders, billing]
+    focus: gw
+    flows:
+      - { from: client, to: gw, kind: request, label: 'GET /orders/7' }
+      - { from: gw, to: auth, kind: request, label: check token }
+      - { from: gw, to: orders, kind: request, label: route to orders }
+    text: |
+      Outside clients shouldn’t know about dozens of internal services. An API gateway is the single entry point: it checks authentication, applies rate limits, routes each path to the right service, and handles TLS.
+
+      Services behind it stay simpler, and can be reorganised without changing apps.
+    idea: The gateway handles what every request needs, once, at the front.
+    quiz:
+      type: choice
+      question: Which job belongs in the API gateway?
+      options:
+        - Checking every request’s auth token
+        - Calculating an order’s tax
+        - Storing customer records
+        - Rendering invoices
+      answer: 0
+      explain: Every request needs authentication, so it’s done once at the front. Business rules like tax belong in the services that own them.
+
+  - id: thin
+    label: Keep it thin
+    title: Not a second monolith
+    text: |
+      Because everything passes through it, it’s tempting to add business logic to the gateway. Resist: it becomes a bottleneck that every team must change. Keep it to cross-cutting concerns (auth, limits, routing, TLS) and leave decisions to the services.
+
+      It must be redundant too, since every request depends on it.
+    idea: Keep the gateway to routing and shared checks; business logic lives in services.
+
+  - id: recap
+    label: Recap
+    title: Find and front
+    text: |
+      Inside, services find each other by name through a registry or platform DNS, kept current by health checks. Outside, one gateway handles auth, limits, routing and TLS, and stays thin.
+    idea: Discovery inside, a thin gateway outside.
+    quiz:
+      type: choice
+      question: Orders calls billing and gets a dead address after a deploy. What’s missing?
+      options:
+        - Service discovery that updates when instances change
+        - A bigger gateway
+        - More memory for orders
+        - A second database
+      answer: 0
+      explain: The old address was hard-coded or stale. With discovery, orders would have looked up billing’s current healthy instances.
