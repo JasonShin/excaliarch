@@ -1,0 +1,137 @@
+title: Publish/subscribe and event delivery
+summary: Announce that something happened once, and let any number of services react on their own.
+minutes: 8
+level: Intermediate
+challenge: clickstream
+
+learn:
+  - { text: How events decouple producers from consumers, at: publish }
+  - { text: The difference between a queue and a topic, at: fanout }
+  - { text: Ordering and partitions in streams, at: order }
+  - { text: Replaying events from a stream, at: replay }
+  - { text: What happens when one subscriber is down, at: breaks }
+
+nodes:
+  posts: { icon: ecs, at: [0, 1], label: post service }
+  topic: { icon: kinesis, at: [1.6, 1], label: '“post created”' }
+  feed: { icon: lambda, at: [3.2, -0.2], label: feed builder }
+  search: { icon: lambda, at: [3.2, 1], label: search indexer }
+  notify: { icon: lambda, at: [3.2, 2.2], label: notifier }
+
+steps:
+  - id: calls
+    label: Direct calls
+    tag: Problem
+    title: One action, many follow-ups
+    show: [posts, feed, search, notify]
+    flows:
+      - { from: posts, to: feed, kind: request, label: update feeds }
+      - { from: posts, to: search, kind: request, label: index post }
+      - { from: posts, to: notify, kind: request, label: notify followers }
+    text: |
+      When someone posts, three things must happen: feeds update, search indexes the post, followers get notified. The post service calls all three.
+
+      Now it must know about every follow-up, waits on all of them, and fails if any one is down. Adding a fourth means changing the post service.
+    idea: Direct calls tie a producer to every consumer.
+
+  - id: publish
+    label: Publish
+    title: Announce it once
+    show: [posts, topic, feed, search, notify]
+    focus: topic
+    flows:
+      - { from: posts, to: topic, kind: request, label: 'post 91 created' }
+    text: |
+      Instead, the post service publishes one event, "post 91 created", to a topic or stream, and is done. It doesn’t know who listens.
+    idea: Producers publish facts; they don’t call consumers.
+
+  - id: fanout
+    label: Fan-out
+    title: Every subscriber gets a copy
+    flows:
+      - { from: topic, to: feed, kind: request, label: post 91 created }
+      - { from: topic, to: search, kind: request, label: post 91 created }
+      - { from: topic, to: notify, kind: request, label: post 91 created }
+    text: |
+      Each subscriber gets its own copy and works at its own pace. Adding a fourth, say an analytics service, is just a new subscription; the post service never changes.
+
+      That’s the difference from a work queue, where each job goes to one worker. A topic sends each event to every subscriber.
+    idea: A queue shares out work; a topic copies each event to every subscriber.
+    quiz:
+      type: choice
+      question: Three different services must each react to every new order. Which fits?
+      options:
+        - A topic (pub/sub), so each service gets every event
+        - One work queue shared by all three
+        - The order service calling each one in turn
+        - A cache
+      answer: 0
+      explain: A shared work queue would give each order to only one of the services. A topic delivers every event to each subscriber.
+
+  - id: order
+    label: Ordering
+    title: Order within a key
+    focus: topic
+    text: |
+      Streams like Kinesis and Kafka split events into partitions by a key. Within a partition, order is kept; across partitions, it isn’t.
+
+      So choose the key by what must stay in order: all events for one post, or one user, share a key and arrive in sequence. Global order for everything would mean one partition, and no scale.
+    idea: Partition by the key whose events must stay in order.
+    quiz:
+      type: choice
+      question: Edits to the same document must be applied in order. What should the partition key be?
+      options:
+        - The document id
+        - A random number
+        - The time of day
+        - The editor’s country
+      answer: 0
+      explain: Every event for one document lands in the same partition, so they’re read in the order they were written.
+
+  - id: replay
+    label: Replay
+    title: Events you can read again
+    flows:
+      - { from: topic, to: search, kind: request, label: 'replay from yesterday' }
+    text: |
+      A stream keeps events for days. If the search indexer had a bug, fix it and replay yesterday’s events to rebuild the index. A new service can start by reading history.
+
+      Consumers track their own position in the stream, so each can be at a different point.
+    idea: A stream is a log you can replay, not just a pipe.
+
+  - id: breaks
+    label: What breaks?
+    tag: Case
+    title: One subscriber is down
+    focus: search
+    text: |
+      Because subscribers are independent, one failing doesn’t stop the others, or the producer. Its events wait in the stream until it recovers.
+    idea: A down subscriber falls behind; it doesn’t take others with it.
+    quiz:
+      type: breaks
+      design: social-feed
+      question: In the social feed, the search index (OpenSearch) goes down. What happens?
+      options:
+        - Posting and timelines keep working; search falls behind while events wait in the stream
+        - Nobody can post
+        - All timelines break
+        - Posts are deleted
+      answer: 0
+      explain: The indexer reads from the “post created” stream. While search is down, events are kept there, and the index catches up once it’s back.
+
+  - id: recap
+    label: Recap
+    title: Tell, don’t call
+    text: |
+      Publish an event once; every subscriber gets a copy and reacts on its own. Add consumers without touching producers, partition by the key that must stay in order, and replay history when you need to.
+    idea: Events let systems grow by adding listeners.
+    quiz:
+      type: choice
+      question: What’s the main benefit of publishing events instead of calling services directly?
+      options:
+        - The producer doesn’t depend on who consumes, or whether they’re up
+        - Events are always faster
+        - It removes the need for a database
+        - Consumers can change the event
+      answer: 0
+      explain: New consumers can be added and failing ones can catch up, all without changing or slowing the producer.

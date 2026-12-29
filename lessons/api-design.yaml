@@ -1,0 +1,138 @@
+title: API design with REST, RPC and GraphQL
+summary: How services and apps ask each other for things, and how to keep those contracts easy to use and change.
+minutes: 8
+level: Beginner
+challenge: social-feed
+
+learn:
+  - { text: 'Resources, verbs and status codes in REST', at: rest }
+  - { text: When RPC fits better, at: rpc }
+  - { text: 'What GraphQL solves, and what it costs', at: graphql }
+  - { text: Paginating large lists, at: pages }
+  - { text: Changing an API without breaking clients, at: versions }
+
+nodes:
+  app: { icon: client, at: [0, 1], label: mobile app }
+  gw: { icon: apigw, at: [1.4, 1], label: API }
+  posts: { icon: ecs, at: [2.8, 0], label: post service }
+  users: { icon: ecs, at: [2.8, 2], label: user service }
+
+steps:
+  - id: contract
+    label: The contract
+    tag: Problem
+    title: How should the app ask?
+    show: [app, gw]
+    text: |
+      Your app needs a timeline, a profile and a way to post. The API is the contract between them: what can be asked, in what shape, and what comes back.
+
+      Once apps are installed on millions of phones, you can’t change that contract on a whim.
+    idea: An API is a promise to its clients. Design it so it can grow without breaking.
+
+  - id: rest
+    label: REST
+    title: Resources and verbs
+    focus: gw
+    flows:
+      - { from: app, to: gw, kind: request, label: 'GET /users/42/posts' }
+      - { from: gw, to: app, kind: response, label: '200 OK [posts]' }
+      - { from: app, to: gw, kind: request, label: 'POST /posts' }
+      - { from: gw, to: app, kind: response, label: '201 Created' }
+    text: |
+      REST names things as resources (/users/42, /posts) and uses HTTP verbs on them: GET reads, POST creates, PUT or PATCH changes, DELETE removes. Status codes say what happened: 200 fine, 201 created, 404 not found, 429 slow down.
+
+      It’s plain HTTP, so browsers, caches and every language understand it.
+    idea: REST is nouns plus HTTP verbs, with status codes for outcomes.
+    quiz:
+      type: choice
+      question: A client sends too many requests and gets limited. Which status code fits?
+      options:
+        - 429 Too Many Requests
+        - 200 OK
+        - 404 Not Found
+        - 201 Created
+      answer: 0
+      explain: 429 tells the client it was rate limited, ideally with a Retry-After header saying when to try again.
+
+  - id: rpc
+    label: RPC
+    title: Call a function on another service
+    show: [app, gw, posts, users]
+    flows:
+      - { from: posts, to: users, kind: request, label: 'GetUsers([42, 77])' }
+      - { from: users, to: posts, kind: response, label: '[users]' }
+    text: |
+      Between your own services, RPC (like gRPC) is common: call a named function with typed arguments. It’s compact and fast, and generated client code catches mistakes before they ship.
+
+      Actions that aren’t really resources ("recalculate the totals") also read more naturally as RPC.
+    idea: RPC suits typed, fast calls between your own services.
+
+  - id: graphql
+    label: GraphQL
+    title: Ask for exactly what you need
+    flows:
+      - { from: app, to: gw, kind: request, label: '{ user(42) { name, posts(3) { text } } }' }
+      - { from: gw, to: posts, kind: request, label: posts }
+      - { from: gw, to: users, kind: request, label: user }
+      - { from: gw, to: app, kind: response, label: one shaped answer }
+    text: |
+      A screen often needs bits of several resources. With REST that can mean several round trips, or endpoints returning far more than needed. GraphQL lets the client describe the exact shape it wants in one request.
+
+      The cost: caching is harder, and a careless query can ask for a huge amount, so servers limit query depth and cost.
+    idea: GraphQL trades simple caching for flexible, one-trip queries.
+    quiz:
+      type: choice
+      question: A mobile screen needs a user’s name and their last three posts, on a slow network. What does GraphQL help with most?
+      options:
+        - Getting exactly those fields in one round trip
+        - Caching responses at the CDN
+        - Making the database faster
+        - Encrypting the response
+      answer: 0
+      explain: One request shaped like the screen saves round trips and bytes, which matters most on slow mobile networks.
+
+  - id: pages
+    label: Pagination
+    title: Never return everything
+    flows:
+      - { from: app, to: gw, kind: request, label: 'GET /posts?after=c91&limit=20' }
+      - { from: gw, to: app, kind: response, label: '20 posts + next cursor' }
+    text: |
+      A list endpoint must page. Offset paging (page=500) gets slow and skips or repeats items when new ones arrive. Cursor paging returns a token for "after this item", which stays fast and stable as the list changes.
+    idea: Page every list, preferably with cursors.
+
+  - id: versions
+    label: Changing it
+    title: Grow without breaking
+    text: |
+      Adding a field is safe: old clients ignore it. Removing or renaming one breaks them. So add, don’t change; when you must break things, run a new version (/v2) alongside the old one until clients move.
+
+      Write requests should be safe to retry: give them an idempotency key, so a retried POST doesn’t create two posts.
+    idea: Additive changes are safe; breaking ones get a new version.
+    quiz:
+      type: choice
+      question: Which API change can break existing apps?
+      options:
+        - Renaming a field in the response
+        - Adding a new optional field
+        - Adding a new endpoint
+        - Returning results faster
+      answer: 0
+      explain: Old apps still read the old name and find nothing. Add the new field, keep the old one until apps have updated.
+
+  - id: recap
+    label: Recap
+    title: A contract that lasts
+    text: |
+      REST for public, cacheable resources; RPC for fast typed calls between services; GraphQL when screens need flexible shapes. Page every list, make writes safe to retry, and change APIs by adding, not breaking.
+    idea: Pick the style for the caller, and treat the API as a promise.
+    quiz:
+      type: choice
+      question: Two internal services call each other thousands of times a second. Which style fits best?
+      options:
+        - RPC with typed, generated clients
+        - GraphQL
+        - Hand-written REST calls parsed as text
+        - Email
+      answer: 0
+      explain: Between your own services, compact typed RPC is fast and catches mistakes at build time.

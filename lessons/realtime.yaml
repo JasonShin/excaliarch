@@ -1,0 +1,134 @@
+title: Real-time updates with polling, SSE and WebSockets
+summary: Get new data to users as it happens, and pick the cheapest way that’s fast enough.
+minutes: 8
+level: Intermediate
+challenge: chat
+
+learn:
+  - { text: What polling costs, at: polling }
+  - { text: How long polling cuts the waste, at: long }
+  - { text: When Server-Sent Events fit, at: sse }
+  - { text: 'WebSockets for two-way, instant messages', at: ws }
+  - { text: Finding the right connection to push to, at: route }
+
+metrics:
+  - { id: delay, label: Delay to user, unit: s }
+  - { id: requests, label: Requests per user, unit: /min }
+
+nodes:
+  user: { icon: client, at: [0, 1], label: user }
+  api: { icon: ecs, at: [1.6, 1], label: server }
+  ws: { icon: ws, at: [1.6, -0.2], label: socket gateway }
+  presence: { icon: redis, at: [3.2, -0.2], label: who is where }
+
+steps:
+  - id: polling
+    label: Polling
+    tag: Problem
+    title: “Anything new?” every few seconds
+    show: [user, api]
+    flows:
+      - { from: user, to: api, kind: request, label: anything new? }
+      - { from: api, to: user, kind: response, label: no }
+      - { from: user, to: api, kind: request, label: anything new? }
+      - { from: api, to: user, kind: response, label: no }
+    metrics: { delay: 2.5, requests: 12 }
+    text: |
+      The simplest way to show new messages: ask every 5 seconds. Most answers are "no", each one is a full request, and a message still waits 2.5 seconds on average.
+
+      With a million users, that’s 200,000 requests a second, mostly for nothing.
+    idea: Polling is simple but wasteful, and never instant.
+    quiz:
+      type: predict
+      question: 600,000 users each poll every 3 seconds. How many requests a second does the server get?
+      min: 0
+      max: 500000
+      step: 10000
+      unit: req/s
+      answer: 200000
+      within: 10000
+      explain: 600,000 ÷ 3 = 200,000 requests a second, almost all answered “nothing new”.
+
+  - id: long
+    label: Long polling
+    title: Hold the question open
+    flows:
+      - { from: user, to: api, kind: request, label: anything new? (wait) }
+      - { from: api, to: user, kind: response, label: 'new message!' }
+    metrics: { delay: 0.1, requests: 2 }
+    text: |
+      With long polling, the server holds the request open until there’s news (or 30 seconds pass), then answers. The client immediately asks again.
+
+      Messages arrive almost instantly, with far fewer empty answers. It still costs a request per update, and works through any proxy.
+    idea: Long polling waits for news instead of answering “no”.
+
+  - id: sse
+    label: SSE
+    title: A one-way stream
+    flows:
+      - { from: api, to: user, kind: response, label: 'event: score 2–1' }
+      - { from: api, to: user, kind: response, label: 'event: score 3–1' }
+    text: |
+      Server-Sent Events keep one HTTP response open and stream events down it. Browsers reconnect automatically.
+
+      They’re one-way: server to user. Ideal for live scores, notifications and dashboards, where the user mostly listens.
+    idea: SSE streams server-to-user updates over plain HTTP.
+
+  - id: ws
+    label: WebSockets
+    title: Both ways, any time
+    show: [user, api, ws]
+    focus: ws
+    flows:
+      - { from: user, to: ws, kind: handshake, label: open socket }
+      - { from: user, to: ws, kind: request, label: send message }
+      - { from: ws, to: user, kind: response, label: new message }
+    metrics: { delay: 0.05, requests: 0 }
+    text: |
+      A WebSocket is one long-lived connection both sides can send on at any moment. Messages and typing indicators flow both ways with tiny overhead.
+
+      The cost is in running it: millions of open connections, each held by some server, and reconnects when servers restart.
+    idea: WebSockets give instant two-way messaging, at the cost of holding connections.
+    quiz:
+      type: choice
+      question: A live sports page shows scores; users never send anything. What’s the simplest good fit?
+      options:
+        - Server-Sent Events
+        - WebSockets
+        - Polling every 100 ms
+        - Email
+      answer: 0
+      explain: Updates only go one way, so SSE gives near-instant pushes over plain HTTP with automatic reconnects, and less to run than WebSockets.
+
+  - id: route
+    label: Routing
+    title: Which server holds the connection?
+    show: [user, api, ws, presence]
+    focus: presence
+    flows:
+      - { from: api, to: presence, kind: request, label: where is user 42? }
+      - { from: presence, to: api, kind: response, label: gateway 7 }
+      - { from: api, to: ws, kind: request, label: push to user 42 }
+      - { from: ws, to: user, kind: response, label: new message }
+    text: |
+      With many socket servers, a message for user 42 must reach the one holding 42’s connection. Keep a shared map of who is connected where, often in Redis, updated on connect and by heartbeats.
+
+      Users on two devices have two connections; send to both.
+    idea: Track which server holds each connection, and push through it.
+
+  - id: recap
+    label: Recap
+    title: As fast as needed, as cheap as possible
+    text: |
+      Polling is simple but wasteful. Long polling cuts empty answers. SSE streams one-way updates over HTTP. WebSockets carry instant two-way messages but need connection routing and reconnects.
+    idea: Choose the simplest option that’s fast enough for the feature.
+    quiz:
+      type: choice
+      question: A chat app needs typing indicators and instant messages both ways. Which fits?
+      options:
+        - WebSockets
+        - Polling every 30 seconds
+        - Server-Sent Events alone
+        - A daily email digest
+      answer: 0
+      explain: Both sides send often and expect instant delivery, which is what a two-way, long-lived connection is for.
