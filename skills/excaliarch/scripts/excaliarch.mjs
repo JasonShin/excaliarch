@@ -395,9 +395,12 @@ function outlineDrawing(els) {
 }
 
 // scripts/excaliarch.ts
-var [cmd, file] = process.argv.slice(2);
+var SITE = (process.env.EXCALIARCH_URL ?? "https://www.excaliarch.com").replace(/\/$/, "");
+var args = process.argv.slice(2);
+var local = args.includes("--local");
+var [cmd, file] = args.filter((a) => a !== "--local");
 if (!["check", "show", "link"].includes(cmd) || !file) {
-  console.error("usage: excaliarch.mjs check|show|link <file.excaliarch>");
+  console.error("usage: excaliarch.mjs check|show|link [--local] <file.excaliarch>");
   process.exit(2);
 }
 var result = checkDrawingFile(readFileSync(file, "utf8"));
@@ -408,4 +411,19 @@ if (result.errors) {
 }
 if (cmd === "check") console.log(`OK: ${result.els.length} elements`);
 if (cmd === "show") console.log(outlineDrawing(result.els));
-if (cmd === "link") console.log(await toDrawingLink(result.els));
+if (cmd === "link") console.log(local ? await toDrawingLink(result.els, SITE) : await shortLink(result.els));
+async function shortLink(els) {
+  try {
+    const res = await fetch(`${SITE}/api/shares`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ els })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.id) return `${SITE}/o/${body.id}`;
+    console.error(`Couldn\u2019t make a short link (${body.message ?? res.status}); here is a long one instead.`);
+  } catch (err) {
+    console.error(`Couldn\u2019t reach ${SITE} (${err.message}); here is a long link instead.`);
+  }
+  return toDrawingLink(els, SITE);
+}

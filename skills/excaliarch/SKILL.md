@@ -13,7 +13,7 @@ An Excaliarch diagram is a JSON file (`.excaliarch`) listing elements: cloud ser
 
 1. Write the design to a file such as `design.excaliarch`.
 2. Check it: `node "${CLAUDE_SKILL_DIR}/scripts/excaliarch.mjs" check design.excaliarch`. It lists every mistake by element and field. Fix them all and check again until it prints `OK`.
-3. Give the user a link: `node "${CLAUDE_SKILL_DIR}/scripts/excaliarch.mjs" link design.excaliarch` prints `https://www.excaliarch.com/#file=…`. Opening it puts the diagram on their board (the drawing is inside the link and never sent to a server; undo brings back what was there). Very large designs make long links: then tell them to open the file with ☰ → Open, drop it on the board, or paste its text.
+3. Give the user a link: `node "${CLAUDE_SKILL_DIR}/scripts/excaliarch.mjs" link design.excaliarch` stores the design on excaliarch.com and prints a short link, `https://www.excaliarch.com/o/…`. Opening it puts the diagram on the user's board (undo brings back what was there). The same id also works view-only at `/s/…` and as an embed for Notion, Confluence or Obsidian at `/embed/…`. Stored designs are permanent and anyone with the link can open them, so tell the user it was uploaded. If they'd rather it not leave their machine, use `link --local`: a long link that carries the design inside it (after `#`) and is never sent to a server. If the upload fails, `link` prints the long link instead and says why.
 4. To read an existing design, or show one in the terminal: `node "${CLAUDE_SKILL_DIR}/scripts/excaliarch.mjs" show design.excaliarch` prints its services, settings and arrows.
 
 (`${CLAUDE_SKILL_DIR}` is this skill's folder. In tools that don't set it, use the folder this file is in.)
@@ -53,6 +53,8 @@ Other fields:
 - Requests flow left to right: users first, then the edge (DNS, CDN, gateway), compute, then data. Put background work (queues, streams, workers) on a row below.
 - Label services with their job ("Link service", "Hot links"), not the product name, which shows anyway.
 - Label arrows with what moves along them ("open link", "click event").
+- Arrows are straight lines between box centres. Don't connect two services in the same row with another service between them: the arrow runs through it and over the arrows beside it. Put one of them on another row instead, or go through a service that's already connected.
+- A `rect` wider than 200 px is a frame: its text is a one-line title along the top, and clicks pass through to what's inside. Use frames to group services (a VPC, a region, a team) and list them before the services. Smaller shapes wrap their text inside. Put longer notes in `text` elements.
 - Keep it readable: around 6 to 15 services. Use a `text` element above the top-left as a title.
 
 ## Settings

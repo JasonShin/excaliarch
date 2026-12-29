@@ -188,10 +188,11 @@ The script needs Node 18 or later and nothing else:
 ```sh
 node skills/excaliarch/scripts/excaliarch.mjs check design.excaliarch   # every mistake, by element and field
 node skills/excaliarch/scripts/excaliarch.mjs show design.excaliarch    # services, settings and arrows as text
-node skills/excaliarch/scripts/excaliarch.mjs link design.excaliarch    # a link that opens it on the board
+node skills/excaliarch/scripts/excaliarch.mjs link design.excaliarch    # a short link that opens it on the board
+node skills/excaliarch/scripts/excaliarch.mjs link --local design.excaliarch  # a long link; the design never leaves your machine
 ```
 
-The drawing travels inside the link (after `#`), so it never reaches a server. On the board you can also open a file from ☰ → Open, drop it on the board, or paste its text.
+`link` stores the design on excaliarch.com (like the Share button) and prints `https://www.excaliarch.com/o/…`. Stored designs are permanent and anyone with the link can open them; the same id works view-only at `/s/…` and as an embed at `/embed/…`. `link --local` instead carries the design inside the link (after `#`), so it never reaches a server. On the board you can also open a file from ☰ → Open, drop it on the board, or paste its text.
 
 Both files are generated from the app's service catalogue: don't edit them by hand.
 
