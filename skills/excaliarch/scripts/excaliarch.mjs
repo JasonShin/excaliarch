@@ -478,6 +478,7 @@ var FIELDS = {
   ellipse: [...COMMON, "w", "h", "text"],
   diamond: [...COMMON, "w", "h", "text"],
   table: [...COMMON, "w", "h", "text", "fields"],
+  api: [...COMMON, "w", "h", "text", "api"],
   text: [...COMMON, "text"],
   draw: [...COMMON, "pts", "text"],
   arrow: ["id", "t", "a", "b", "text", "x1", "y1", "x2", "y2", "dash", "both", "card", "color", "g"]
@@ -488,6 +489,7 @@ var NEEDS = {
   ellipse: ["x", "y", "w", "h", "text"],
   diamond: ["x", "y", "w", "h", "text"],
   table: ["x", "y", "w", "h", "text", "fields"],
+  api: ["x", "y", "w", "h", "text", "api"],
   text: ["x", "y", "text"],
   draw: ["x", "y", "pts"],
   arrow: ["a", "b", "text"]
@@ -533,12 +535,15 @@ function problems(e, ids) {
         if (!str(t?.name) || !Array.isArray(t?.fields) || !t.fields.every((f) => str(f?.name) && str(f?.type)))
           out2.push(`tables[${i}] needs a name and fields of {name, type}`);
       });
-    if (Array.isArray(e.api))
-      e.api.forEach((a, i) => {
-        if (!METHODS.includes(a?.method) || !["path", "req", "res", "note"].every((k) => str(a?.[k])))
-          out2.push(`api[${i}] needs method (${METHODS.join(", ")}), path, req, res and note`);
-      });
   }
+  if (e.t === "api" && !Array.isArray(e.api)) out2.push("api must be a list");
+  if ((e.t === "svc" || e.t === "api") && Array.isArray(e.api))
+    e.api.forEach((a, i) => {
+      if (!METHODS.includes(a?.method) || !["path", "req", "res", "note"].every((k) => str(a?.[k])) || a?.status !== void 0 && !str(a.status))
+        out2.push(
+          `api[${i}] needs method (${METHODS.join(", ")}), path, req, res and note (and status as text)`
+        );
+    });
   if (e.t === "draw" && !(Array.isArray(e.pts) && e.pts.every((p) => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]))))
     out2.push("pts must be a list of [x, y] points");
   if (e.t === "arrow")
