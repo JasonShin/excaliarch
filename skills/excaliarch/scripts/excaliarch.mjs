@@ -769,6 +769,29 @@ var LIBRARIES = [
     ]
   }
 ];
+var ISO = [
+  "net.lb",
+  "net.firewall",
+  "net.nat",
+  "net.router",
+  "net.vpn",
+  "net.dns",
+  "net.server",
+  "k8s.deployment",
+  "k8s.pod",
+  "k8s.service",
+  "k8s.ingress",
+  "k8s.config",
+  "ci.artifact",
+  "ml.dataset",
+  "ml.train",
+  "ml.registry",
+  "ml.serve",
+  "fe.store",
+  "fe.cache",
+  "fe.bundle"
+];
+for (const kd of LIBRARIES.flatMap((l) => l.kinds)) if (ISO.includes(kd.id)) kd.iso = true;
 var KINDS = new Map(LIBRARIES.flatMap((l) => l.kinds.map((kd) => [kd.id, kd])));
 var kindOf = (id) => KINDS.get(id);
 var NODE_KINDS = [...KINDS.keys()];
