@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 
 // ../shared/src/types.ts
 var METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+var CARDS = ["1:1", "1:N", "N:M"];
 
 // ../shared/src/catalogue.ts
 var S = {
@@ -476,15 +477,17 @@ var FIELDS = {
   rect: [...COMMON, "w", "h", "text"],
   ellipse: [...COMMON, "w", "h", "text"],
   diamond: [...COMMON, "w", "h", "text"],
+  table: [...COMMON, "w", "h", "text", "fields"],
   text: [...COMMON, "text"],
   draw: [...COMMON, "pts", "text"],
-  arrow: ["id", "t", "a", "b", "text", "x1", "y1", "x2", "y2", "dash", "both", "color", "g"]
+  arrow: ["id", "t", "a", "b", "text", "x1", "y1", "x2", "y2", "dash", "both", "card", "color", "g"]
 };
 var NEEDS = {
   svc: ["x", "y", "w", "h", "svc", "text", "o"],
   rect: ["x", "y", "w", "h", "text"],
   ellipse: ["x", "y", "w", "h", "text"],
   diamond: ["x", "y", "w", "h", "text"],
+  table: ["x", "y", "w", "h", "text", "fields"],
   text: ["x", "y", "text"],
   draw: ["x", "y", "pts"],
   arrow: ["a", "b", "text"]
@@ -504,7 +507,11 @@ function problems(e, ids) {
     if (k === "g" && str(v) && v.length > 40) out2.push("g is over 40 characters");
     if (k === "color" && !(str(v) && /^#[0-9a-f]{6}$/.test(v))) out2.push("color must look like #1971c2");
     if ((k === "dash" || k === "both") && typeof v !== "boolean") out2.push(`${k} must be true or false`);
+    if (k === "card" && !CARDS.includes(v))
+      out2.push(`card must be one of ${CARDS.join(", ")}`);
   }
+  if (e.t === "table" && !(Array.isArray(e.fields) && e.fields.every((f) => str(f?.name) && str(f?.type))))
+    out2.push("fields must be a list of {name, type}, with optional key (pk, fk, sk), ref and idx");
   if (e.t === "svc") {
     const svc = SVC[e.svc];
     if (!svc) out2.push(`svc ${JSON.stringify(e.svc)} isn\u2019t a known service`);
