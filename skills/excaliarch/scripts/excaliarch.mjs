@@ -156,7 +156,7 @@ var TRADE_OFFS = /* @__PURE__ */ new Set([
 function optsFor(id) {
   const r = SVC[id].roles;
   const o = [];
-  const a = (k, t) => o.push([k, t]);
+  const a = (k2, t) => o.push([k2, t]);
   if (r.includes("compute") && !r.includes("fn")) {
     a("auto", "Scales out automatically");
     a("az", "Runs in 2+ zones");
@@ -462,6 +462,317 @@ function simulate(els, failures, weak = failurePoints(els)) {
   };
 }
 
+// ../shared/src/library.ts
+var I = {
+  play: "M8 5l11 7-11 7z",
+  gear: "M12 9a3 3 0 100 6 3 3 0 000-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
+  db: "M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0",
+  doc: "M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7",
+  box: "M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10",
+  shield: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
+  globe: "M12 3a9 9 0 100 18 9 9 0 000-18M3 12h18M12 3c-6 5-6 13 0 18M12 3c6 5 6 13 0 18",
+  split: "M3 12h6M9 12l8-7M9 12h9M9 12l8 7",
+  router: "M4 14h16v6H4zM8 17h1M12 17h1M8 14V9M16 14V9M5 9c4-6 10-6 14 0",
+  lock: "M6 11h12v10H6zM8 11V7a4 4 0 018 0v4",
+  key: "M8 9a4 4 0 100 8 4 4 0 000-8M11 11l9-7M16 7l3 3",
+  nat: "M4 7h12l-3-3M20 17H8l3 3",
+  bolt: "M13 2L5 14h6l-1 8 9-13h-7z",
+  pod: "M12 3l7 4v10l-7 4-7-4V7z",
+  helm: "M12 4a8 8 0 100 16 8 8 0 000-16M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3L6.3 17.7",
+  ingress: "M3 12h11M10 8l4 4-4 4M18 4v16",
+  pipe: "M3 12h4l3-5h4l3 5h4",
+  check: "M5 12l5 5 9-10",
+  rocket: "M12 3c4 2 6 6 6 11l-3 3H9l-3-3c0-5 2-9 6-11M10 20h4M12 9a2 2 0 100 4 2 2 0 000-4",
+  layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5",
+  grid: "M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16",
+  eye: "M2 12c4-7 16-7 20 0-4 7-16 7-20 0M12 9a3 3 0 100 6 3 3 0 000-6",
+  sum: "M18 5H6l6 7-6 7h12",
+  dots: "M6 12h.01M12 12h.01M18 12h.01M6 7h.01M12 7h.01M18 7h.01M6 17h.01M12 17h.01M18 17h.01",
+  chart: "M4 20V10M9 20V4M14 20v-7M19 20V7M2 20h20",
+  brain: "M9 4a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 1V5a3 3 0 00-3-1M15 4a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-6 1",
+  window: "M3 4h18v16H3zM3 8h18M6 6h.01M9 6h.01",
+  puzzle: "M10 3h4v3a2 2 0 104 0V3h3v7h-3a2 2 0 100 4h3v7h-7v-3a2 2 0 10-4 0v3H3v-7h3a2 2 0 100-4H3V3z",
+  store: "M4 9l2-5h12l2 5M4 9h16v11H4zM9 20v-6h6v6",
+  plug: "M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4",
+  route: "M6 19a2 2 0 100-4 2 2 0 000 4M18 9a2 2 0 100-4 2 2 0 000 4M6 15V9a4 4 0 014-4h6M18 9v6a4 4 0 01-4 4H8",
+  package: "M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M8 5l8 4",
+  hack: "M4 12h4l2-6 4 12 2-6h4"
+};
+var k = (id, name, about, shape, w, h, color, extra = {}) => ({ id, name, about, shape, w, h, color, ...extra });
+var LIBRARIES = [
+  {
+    id: "flow",
+    name: "Flowchart",
+    about: "Steps, decisions and where they lead",
+    icon: "M4 3h8v5H4zM8 8v3M8 11l4 4-4 4-4-4zM12 15h5v5h-5z",
+    color: "#1971c2",
+    hint: "Start, then steps and decisions; link them with arrows and label each way out of a decision (yes, no).",
+    kinds: [
+      k("flow.start", "Start / end", "Where the flow begins or ends", "pill", 140, 56, "#2f9e44", {
+        icon: I.play
+      }),
+      k("flow.step", "Step", "Something that happens", "rect", 150, 70, "#1971c2"),
+      k("flow.decision", "Decision", "A question with more than one way out", "diamond", 150, 100, "#f08c00"),
+      k("flow.io", "Input / output", "Data coming in or going out", "parallelogram", 160, 70, "#7048e8"),
+      k("flow.doc", "Document", "A report, file or message", "document", 150, 80, "#495057", { icon: I.doc }),
+      k("flow.data", "Data store", "Where data is kept", "cylinder", 130, 90, "#0c8599"),
+      k("flow.sub", "Subprocess", "A step drawn in detail elsewhere", "round", 150, 70, "#1864ab", {
+        sub: "see detail"
+      })
+    ]
+  },
+  {
+    id: "state",
+    name: "State machine",
+    about: "States and the events that move between them",
+    icon: "M6 12a3 3 0 100 .01M18 6a3 3 0 100 .01M18 18a3 3 0 100 .01M8.5 10.5l7-3M8.5 13.5l7 3",
+    color: "#0c8599",
+    hint: "Draw states, then an arrow for each event; put the event (and any guard) on the arrow\u2019s label.",
+    kinds: [
+      k("state.initial", "Initial state", "Where it starts", "dot", 36, 36, "#1e1e1e"),
+      k("state.state", "State", "A situation it waits in", "round", 150, 64, "#0c8599"),
+      k("state.choice", "Choice", "Goes one way or another on a condition", "diamond", 60, 60, "#f08c00"),
+      k("state.final", "Final state", "Where it ends", "ring", 40, 40, "#1e1e1e"),
+      k("state.composite", "Composite state", "A state with states inside it", "frame", 320, 220, "#0c8599")
+    ]
+  },
+  {
+    id: "c4",
+    name: "C4 model",
+    about: "Context, containers and components",
+    icon: "M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z",
+    color: "#1864ab",
+    hint: "People and systems for context; containers (apps, databases) inside a system boundary; components inside a container. Put the technology in the subtitle.",
+    kinds: [
+      k("c4.person", "Person", "Someone who uses the system", "person", 140, 120, "#08427b", {
+        sub: "[Person]"
+      }),
+      k("c4.system", "Software system", "The system, or one it talks to", "round", 180, 100, "#1168bd", {
+        sub: "[Software System]"
+      }),
+      k(
+        "c4.container",
+        "Container",
+        "An app, service or database inside a system",
+        "round",
+        180,
+        100,
+        "#438dd5",
+        {
+          sub: "[Container: tech]"
+        }
+      ),
+      k("c4.db", "Container: database", "A database inside a system", "cylinder", 160, 110, "#438dd5", {
+        sub: "[Container: database]"
+      }),
+      k("c4.component", "Component", "A part inside a container", "round", 170, 90, "#85bbf0", {
+        sub: "[Component: tech]"
+      }),
+      k("c4.external", "External system", "A system outside yours", "round", 180, 100, "#868e96", {
+        sub: "[External System]"
+      }),
+      k("c4.boundary", "Boundary", "A system or container boundary", "frame", 420, 280, "#1168bd")
+    ]
+  },
+  {
+    id: "uml",
+    name: "UML class",
+    about: "Classes, their fields, methods and relations",
+    icon: "M4 3h16v18H4zM4 8h16M4 14h16",
+    color: "#5f3dc4",
+    hint: "Write fields and methods in the body (one per line, a line with --- between them). Label arrows: extends, implements, has many.",
+    kinds: [
+      k("uml.class", "Class", "A class with fields and methods", "rect", 200, 150, "#5f3dc4", {
+        body: "+ id: string\n+ name: string\n---\n+ save(): void"
+      }),
+      k("uml.interface", "Interface", "Methods a class promises", "rect", 200, 120, "#7048e8", {
+        sub: "\xABinterface\xBB",
+        body: "+ run(): void"
+      }),
+      k("uml.enum", "Enum", "A fixed set of values", "rect", 170, 120, "#9c36b5", {
+        sub: "\xABenumeration\xBB",
+        body: "ACTIVE\nPAUSED\nDONE"
+      }),
+      k("uml.note", "Note", "A comment on the diagram", "document", 170, 90, "#868e96"),
+      k("uml.package", "Package", "Classes grouped together", "frame", 380, 260, "#5f3dc4")
+    ]
+  },
+  {
+    id: "net",
+    name: "Network",
+    about: "VPCs, subnets, gateways and traffic",
+    icon: I.router,
+    color: "#2b8a3e",
+    hint: "Draw a VPC, put subnets inside it (say public or private in the subtitle), then put things in the subnets. Dragging a VPC or subnet carries its contents.",
+    kinds: [
+      k("net.internet", "Internet", "The outside world", "cloud", 160, 100, "#495057", { icon: I.globe }),
+      k("net.vpc", "VPC / network", "A private network", "frame", 560, 360, "#2b8a3e", {
+        sub: "10.0.0.0/16"
+      }),
+      k("net.subnet", "Subnet", "A slice of the network", "frame", 240, 200, "#37b24d", {
+        sub: "public \xB7 10.0.1.0/24"
+      }),
+      k("net.lb", "Load balancer", "Spreads traffic across servers", "round", 150, 70, "#2b8a3e", {
+        icon: I.split
+      }),
+      k("net.firewall", "Firewall", "Allows or blocks traffic", "round", 150, 70, "#c92a2a", {
+        icon: I.shield
+      }),
+      k("net.nat", "NAT gateway", "Lets private servers reach out", "round", 150, 70, "#2b8a3e", {
+        icon: I.nat
+      }),
+      k("net.router", "Router", "Moves traffic between networks", "round", 140, 70, "#2b8a3e", {
+        icon: I.router
+      }),
+      k("net.vpn", "VPN gateway", "An encrypted link to another network", "round", 150, 70, "#1864ab", {
+        icon: I.lock
+      }),
+      k("net.dns", "DNS", "Turns names into addresses", "round", 130, 70, "#1971c2", { icon: I.globe }),
+      k("net.server", "Server", "A machine on the network", "rect", 130, 70, "#495057", { icon: I.box })
+    ]
+  },
+  {
+    id: "k8s",
+    name: "Kubernetes & deploy",
+    about: "Clusters, pods, services and pipelines",
+    icon: I.helm,
+    color: "#326ce5",
+    hint: "A cluster holds namespaces, which hold deployments and pods. Pipeline stages go left to right: build, test, deploy.",
+    kinds: [
+      k("k8s.cluster", "Cluster", "A Kubernetes cluster", "frame", 600, 380, "#326ce5", { icon: I.helm }),
+      k("k8s.namespace", "Namespace", "A group inside a cluster", "frame", 300, 220, "#4c6ef5"),
+      k("k8s.node", "Node", "A machine pods run on", "frame", 260, 180, "#748ffc"),
+      k("k8s.deployment", "Deployment", "Keeps copies of a pod running", "round", 160, 70, "#326ce5", {
+        icon: I.layers,
+        sub: "replicas: 3"
+      }),
+      k("k8s.pod", "Pod", "One or more containers running together", "hexagon", 120, 80, "#326ce5", {
+        icon: I.pod
+      }),
+      k("k8s.service", "Service", "A stable address for pods", "round", 150, 64, "#1c7ed6", {
+        icon: I.split
+      }),
+      k("k8s.ingress", "Ingress", "Routes outside traffic in", "round", 150, 64, "#1c7ed6", {
+        icon: I.ingress
+      }),
+      k("k8s.config", "Config / secret", "Settings and secrets for pods", "document", 150, 70, "#868e96", {
+        icon: I.key
+      }),
+      k("ci.stage", "Pipeline stage", "A step in CI/CD", "parallelogram", 150, 60, "#495057", {
+        icon: I.pipe
+      }),
+      k("ci.test", "Test stage", "Checks before release", "parallelogram", 150, 60, "#2f9e44", {
+        icon: I.check
+      }),
+      k("ci.deploy", "Deploy stage", "Ships to an environment", "parallelogram", 150, 60, "#1971c2", {
+        icon: I.rocket
+      }),
+      k("ci.artifact", "Artifact", "A built image or package", "rect", 140, 64, "#7048e8", {
+        icon: I.package
+      })
+    ]
+  },
+  {
+    id: "ml",
+    name: "ML architecture",
+    about: "Layers, data and training and serving",
+    icon: I.brain,
+    color: "#c2255c",
+    hint: "Stack layers top to bottom with the tensor shape in each subtitle, like [B, 512, 768]. Data pipelines, training and serving can sit around the model.",
+    kinds: [
+      k("ml.input", "Input", "What goes into the model", "pill", 160, 56, "#495057", { sub: "[B, T]" }),
+      k("ml.embedding", "Embedding", "Turns tokens or ids into vectors", "rect", 180, 64, "#c2255c", {
+        icon: I.grid,
+        sub: "[B, T, 768]"
+      }),
+      k("ml.conv", "Convolution", "Learns local patterns", "rect", 180, 64, "#e64980", {
+        icon: I.grid,
+        sub: "3\xD73, 64"
+      }),
+      k("ml.attention", "Attention", "Lets every position look at others", "rect", 180, 64, "#a61e4d", {
+        icon: I.eye,
+        sub: "12 heads"
+      }),
+      k("ml.dense", "Dense / linear", "A fully connected layer", "rect", 180, 64, "#c2255c", {
+        icon: I.dots,
+        sub: "768 \u2192 3072"
+      }),
+      k("ml.norm", "Normalization", "Keeps values in range", "rect", 180, 50, "#d6336c", {
+        sub: "LayerNorm"
+      }),
+      k("ml.activation", "Activation", "A nonlinearity", "pill", 150, 46, "#f06595", { sub: "GELU" }),
+      k("ml.pool", "Pooling", "Shrinks by summarising", "rect", 170, 50, "#e64980", {
+        icon: I.sum,
+        sub: "max 2\xD72"
+      }),
+      k("ml.output", "Output", "What comes out", "pill", 160, 56, "#495057", { sub: "softmax [B, C]" }),
+      k("ml.block", "Block", "A repeated group of layers", "frame", 260, 300, "#c2255c", { sub: "\xD7 12" }),
+      k("ml.dataset", "Dataset", "Training data", "cylinder", 140, 90, "#0c8599", { icon: I.db }),
+      k("ml.train", "Training job", "Fits the model", "round", 160, 70, "#f08c00", { icon: I.chart }),
+      k("ml.registry", "Model registry", "Versions of trained models", "cylinder", 150, 90, "#7048e8", {
+        icon: I.package
+      }),
+      k("ml.serve", "Inference service", "Serves predictions", "round", 170, 70, "#2f9e44", { icon: I.bolt })
+    ]
+  },
+  {
+    id: "fe",
+    name: "Frontend",
+    about: "Pages, components, state and data fetching",
+    icon: I.window,
+    color: "#f08c00",
+    hint: "Routes hold pages, pages hold components. Show where state lives, how data is fetched and cached, and how it\u2019s rendered (client, server or static) in subtitles.",
+    kinds: [
+      k("fe.browser", "Browser", "Where it runs", "frame", 520, 360, "#495057", { icon: I.window }),
+      k("fe.route", "Route / page", "A page at a URL", "round", 160, 70, "#f08c00", {
+        icon: I.route,
+        sub: "/links"
+      }),
+      k("fe.component", "Component", "A piece of the UI", "round", 160, 64, "#fd7e14", { icon: I.puzzle }),
+      k("fe.store", "State store", "Where shared state lives", "cylinder", 140, 90, "#7048e8", {
+        icon: I.store
+      }),
+      k("fe.fetch", "Data fetching", "Calls APIs and caches results", "round", 170, 64, "#1971c2", {
+        icon: I.plug
+      }),
+      k("fe.cache", "Client cache", "Remembered responses", "rect", 150, 64, "#0c8599", { icon: I.bolt }),
+      k("fe.render", "Rendering", "Client, server or static", "pill", 170, 56, "#2f9e44", { sub: "SSR" }),
+      k("fe.bundle", "Bundle", "Code shipped to the browser", "rect", 150, 64, "#495057", {
+        icon: I.package
+      }),
+      k("fe.cdn", "CDN", "Serves files near the user", "cloud", 150, 90, "#1971c2", { icon: I.globe }),
+      k("fe.micro", "Micro-frontend", "A separately built part", "frame", 280, 200, "#f08c00")
+    ]
+  },
+  {
+    id: "threat",
+    name: "Threat model",
+    about: "Trust boundaries, attackers and controls",
+    icon: I.shield,
+    color: "#e03131",
+    hint: "Draw trust boundaries around what you control, then data flows across them. Put attackers outside, and controls where flows cross a boundary.",
+    kinds: [
+      k("th.boundary", "Trust boundary", "What you control and trust", "frame", 440, 300, "#e03131"),
+      k("th.actor", "External actor", "A person or system outside", "person", 130, 110, "#495057"),
+      k("th.process", "Process", "Code that handles data", "circle", 110, 110, "#1971c2", { icon: I.gear }),
+      k("th.store", "Data store", "Data at rest", "cylinder", 130, 90, "#0c8599", { icon: I.db }),
+      k("th.attacker", "Attacker", "Who might attack, and how", "person", 130, 110, "#e03131", {
+        sub: "threat"
+      }),
+      k("th.control", "Control", "What stops or spots an attack", "round", 150, 64, "#2f9e44", {
+        icon: I.shield
+      }),
+      k("th.threat", "Threat", "Something that could go wrong (STRIDE)", "hexagon", 160, 80, "#c92a2a", {
+        icon: I.hack,
+        sub: "Spoofing"
+      })
+    ]
+  }
+];
+var KINDS = new Map(LIBRARIES.flatMap((l) => l.kinds.map((kd) => [kd.id, kd])));
+var kindOf = (id) => KINDS.get(id);
+var NODE_KINDS = [...KINDS.keys()];
+
 // ../shared/src/file.ts
 function toDrawingFile(els) {
   return JSON.stringify({ type: "excaliarch", version: 1, elements: els }, null, 2);
@@ -481,6 +792,7 @@ var FIELDS = {
   api: [...COMMON, "w", "h", "text", "api"],
   seq: [...COMMON, "w", "h", "text", "actors", "steps"],
   life: [...COMMON, "w", "h", "text"],
+  node: [...COMMON, "node", "w", "h", "text", "sub", "body"],
   text: [...COMMON, "text"],
   draw: [...COMMON, "pts", "text"],
   arrow: [
@@ -511,6 +823,7 @@ var NEEDS = {
   api: ["x", "y", "w", "h", "text", "api"],
   seq: ["x", "y", "w", "h", "text", "actors", "steps"],
   life: ["x", "y", "w", "h", "text"],
+  node: ["node", "x", "y", "w", "h", "text"],
   text: ["x", "y", "text"],
   draw: ["x", "y", "pts"],
   arrow: ["a", "b", "text"]
@@ -520,19 +833,19 @@ function problems(e, ids) {
   const out2 = [];
   const fields = FIELDS[e.t];
   if (!fields) return [`t is ${JSON.stringify(e.t)}; use one of ${Object.keys(FIELDS).join(", ")}`];
-  for (const k of Object.keys(e)) if (!fields.includes(k)) out2.push(`${k} isn\u2019t a field of a ${e.t} element`);
-  for (const k of NEEDS[e.t]) if (!(k in e)) out2.push(`${k} is missing`);
-  for (const k of Object.keys(e)) {
-    const v = e[k];
-    if (NUMS.has(k) && !num(v)) out2.push(`${k} must be a number`);
-    if ((k === "text" || k === "g") && !str(v)) out2.push(`${k} must be a string`);
-    if (k === "text" && str(v) && v.length > 400) out2.push("text is over 400 characters");
-    if (k === "g" && str(v) && v.length > 40) out2.push("g is over 40 characters");
-    if (k === "color" && !(str(v) && /^#[0-9a-f]{6}$/.test(v))) out2.push("color must look like #1971c2");
-    if ((k === "dash" || k === "both") && typeof v !== "boolean") out2.push(`${k} must be true or false`);
-    if (k === "kind" && e.t === "arrow" && v !== "async" && v !== "reply")
+  for (const k2 of Object.keys(e)) if (!fields.includes(k2)) out2.push(`${k2} isn\u2019t a field of a ${e.t} element`);
+  for (const k2 of NEEDS[e.t]) if (!(k2 in e)) out2.push(`${k2} is missing`);
+  for (const k2 of Object.keys(e)) {
+    const v = e[k2];
+    if (NUMS.has(k2) && !num(v)) out2.push(`${k2} must be a number`);
+    if ((k2 === "text" || k2 === "g") && !str(v)) out2.push(`${k2} must be a string`);
+    if (k2 === "text" && str(v) && v.length > 400) out2.push("text is over 400 characters");
+    if (k2 === "g" && str(v) && v.length > 40) out2.push("g is over 40 characters");
+    if (k2 === "color" && !(str(v) && /^#[0-9a-f]{6}$/.test(v))) out2.push("color must look like #1971c2");
+    if ((k2 === "dash" || k2 === "both") && typeof v !== "boolean") out2.push(`${k2} must be true or false`);
+    if (k2 === "kind" && e.t === "arrow" && v !== "async" && v !== "reply")
       out2.push("kind must be async or reply");
-    if (k === "card" && !CARDS.includes(v))
+    if (k2 === "card" && !CARDS.includes(v))
       out2.push(`card must be one of ${CARDS.join(", ")}`);
   }
   if (e.t === "table" && !(Array.isArray(e.fields) && e.fields.every((f) => str(f?.name) && str(f?.type))))
@@ -544,15 +857,15 @@ function problems(e, ids) {
     if (typeof o !== "object" || o === null || Array.isArray(o)) {
       if ("o" in e) out2.push('o must be an object of settings, like {"az": true}');
     } else if (svc) {
-      const keys = optsFor(svc.id).map(([k]) => k);
-      for (const [k, v] of Object.entries(o)) {
-        if (typeof v !== "boolean") out2.push(`o.${k} must be true or false`);
-        if (!keys.includes(k))
-          out2.push(`o.${k} isn\u2019t a setting of ${svc.name}; it has ${keys.join(", ") || "none"}`);
+      const keys = optsFor(svc.id).map(([k2]) => k2);
+      for (const [k2, v] of Object.entries(o)) {
+        if (typeof v !== "boolean") out2.push(`o.${k2} must be true or false`);
+        if (!keys.includes(k2))
+          out2.push(`o.${k2} isn\u2019t a setting of ${svc.name}; it has ${keys.join(", ") || "none"}`);
       }
     }
-    for (const k of ["tables", "api"])
-      if (k in e && !Array.isArray(e[k])) out2.push(`${k} must be a list`);
+    for (const k2 of ["tables", "api"])
+      if (k2 in e && !Array.isArray(e[k2])) out2.push(`${k2} must be a list`);
     if (Array.isArray(e.tables))
       e.tables.forEach((t, i) => {
         if (!str(t?.name) || !Array.isArray(t?.fields) || !t.fields.every((f) => str(f?.name) && str(f?.type)))
@@ -560,6 +873,14 @@ function problems(e, ids) {
       });
   }
   if (e.t === "api" && !Array.isArray(e.api)) out2.push("api must be a list");
+  if (e.t === "node") {
+    if (!kindOf(e.node))
+      out2.push(`node ${JSON.stringify(e.node)} isn\u2019t a known shape, like flow.step`);
+    if ("sub" in e && !(str(e.sub) && e.sub.length <= 200))
+      out2.push("sub must be text, at most 200 characters");
+    if ("body" in e && !(str(e.body) && e.body.length <= 2e3))
+      out2.push("body must be text, at most 2000 characters");
+  }
   if (e.t === "seq") {
     const actors = e.actors;
     if (!Array.isArray(actors) || !actors.every(str)) out2.push("actors must be a list of names");
@@ -575,7 +896,7 @@ function problems(e, ids) {
   }
   if ((e.t === "svc" || e.t === "api") && Array.isArray(e.api))
     e.api.forEach((a, i) => {
-      if (!METHODS.includes(a?.method) || !["path", "req", "res", "note"].every((k) => str(a?.[k])) || a?.status !== void 0 && !str(a.status))
+      if (!METHODS.includes(a?.method) || !["path", "req", "res", "note"].every((k2) => str(a?.[k2])) || a?.status !== void 0 && !str(a.status))
         out2.push(
           `api[${i}] needs method (${METHODS.join(", ")}), path, req, res and note (and status as text)`
         );
@@ -668,10 +989,10 @@ async function openSealed(box, key) {
   if (!key)
     return { errors: ["this link is missing its key: copy the whole link, including the part after #"] };
   try {
-    const k = await crypto.subtle.importKey("raw", unb64(key), "AES-GCM", false, ["decrypt"]);
+    const k2 = await crypto.subtle.importKey("raw", unb64(key), "AES-GCM", false, ["decrypt"]);
     const iv = unb64(box.iv);
     return await unpack(
-      await crypto.subtle.decrypt({ name: "AES-GCM", iv }, k, unb64(box.data))
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv }, k2, unb64(box.data))
     );
   } catch {
     return { errors: ["the link is damaged: copy the whole link"] };
@@ -690,7 +1011,7 @@ function outlineDrawing(els) {
   const svcs = els.filter((e) => e.t === "svc");
   if (svcs.length) lines.push("Services");
   for (const e of svcs) {
-    const on = optsFor(e.svc).filter(([k]) => e.o[k]).map(([, t]) => t);
+    const on = optsFor(e.svc).filter(([k2]) => e.o[k2]).map(([, t]) => t);
     const kind = e.text && e.text !== SVC[e.svc].name ? ` (${SVC[e.svc].name})` : "";
     lines.push(`  ${label(e)}${kind} [${e.id}]${on.length ? `: ${on.join("; ")}` : ""}`);
     for (const t of e.tables ?? [])
@@ -752,7 +1073,7 @@ function reviewDrawing(els) {
   const idle = Object.entries(base.nodes).filter(([, n]) => n.state === "idle");
   if (idle.length) out2.push("", `Not on any user journey: ${idle.map(([id]) => name(id)).join(", ")}`);
   const trades = svcs.flatMap(
-    (s) => optsFor(s.svc).filter(([k]) => TRADE_OFFS.has(k) && s.o[k]).map(([, t]) => `${name(s.id)}: ${t}`)
+    (s) => optsFor(s.svc).filter(([k2]) => TRADE_OFFS.has(k2) && s.o[k2]).map(([, t]) => `${name(s.id)}: ${t}`)
   );
   if (trades.length)
     out2.push(
