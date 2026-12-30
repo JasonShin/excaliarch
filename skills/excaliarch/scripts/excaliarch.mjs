@@ -772,6 +772,11 @@ var LIBRARIES = [
 var KINDS = new Map(LIBRARIES.flatMap((l) => l.kinds.map((kd) => [kd.id, kd])));
 var kindOf = (id) => KINDS.get(id);
 var NODE_KINDS = [...KINDS.keys()];
+function contents(frame, els) {
+  return els.filter(
+    (e) => e.t !== "arrow" && "w" in e && "h" in e && e.x >= frame.x && e.y >= frame.y && e.x + e.w <= frame.x + frame.w && e.y + e.h <= frame.y + frame.h
+  );
+}
 
 // ../shared/src/file.ts
 function toDrawingFile(els) {
@@ -1008,17 +1013,32 @@ function outlineDrawing(els) {
   };
   const byId = new Map(els.map((e) => [e.id, e]));
   const lines = [];
+  const nodes = els.filter((e) => e.t === "node");
+  const frames = nodes.filter((e) => kindOf(e.node)?.shape === "frame");
+  const within = (e) => frames.filter((f) => f !== e && f.w * f.h > e.w * e.h && contents(f, [e]).length).sort((a, b) => a.w * a.h - b.w * b.h)[0];
   const svcs = els.filter((e) => e.t === "svc");
   if (svcs.length) lines.push("Services");
   for (const e of svcs) {
     const on = optsFor(e.svc).filter(([k2]) => e.o[k2]).map(([, t]) => t);
     const kind = e.text && e.text !== SVC[e.svc].name ? ` (${SVC[e.svc].name})` : "";
-    lines.push(`  ${label(e)}${kind} [${e.id}]${on.length ? `: ${on.join("; ")}` : ""}`);
+    const inside = within(e);
+    lines.push(
+      `  ${label(e)}${kind} [${e.id}]${inside ? ` in ${label(inside)}` : ""}${on.length ? `: ${on.join("; ")}` : ""}`
+    );
     for (const t of e.tables ?? [])
       lines.push(
         `    table ${t.name}(${t.fields.map((f) => f.name + (f.key ? " " + f.key : "")).join(", ")})`
       );
     for (const a of e.api ?? []) lines.push(`    ${a.method} ${a.path}`);
+  }
+  if (nodes.length) lines.push("Shapes");
+  for (const e of nodes) {
+    const kind = kindOf(e.node)?.name ?? e.node;
+    const inside = within(e);
+    lines.push(
+      `  ${kind}${e.text ? ` ${JSON.stringify(e.text)}` : ""} [${e.id}]${e.sub ? ` (${e.sub})` : ""}${inside ? ` in ${label(inside)}` : ""}`
+    );
+    for (const m of (e.body ?? "").split("\n").filter((l) => l.trim())) lines.push(`    ${m.trim()}`);
   }
   const arrows = els.filter((e) => e.t === "arrow");
   if (arrows.length) lines.push("Arrows");
@@ -1029,7 +1049,7 @@ function outlineDrawing(els) {
       `  ${end(e.a)} ${e.both ? "\u2194" : "\u2192"} ${end(e.b)}${e.text ? `: ${e.text}` : ""}${how ? ` (${how})` : ""}`
     );
   }
-  const rest = els.filter((e) => e.t !== "svc" && e.t !== "arrow" && e.t !== "draw");
+  const rest = els.filter((e) => e.t !== "svc" && e.t !== "arrow" && e.t !== "draw" && e.t !== "node");
   if (rest.length) lines.push("Notes and shapes");
   for (const e of rest) lines.push(`  ${e.t} ${label(e)}`);
   const pens = els.filter((e) => e.t === "draw").length;
@@ -1084,15 +1104,200 @@ function reviewDrawing(els) {
   return out2.join("\n");
 }
 
+// ../shared/src/sequence.ts
+var safe = (s) => s.replace(/\s*\n\s*/g, " ").replace(/[#;]/g, (c) => c === "#" ? "#35;" : "#59;").trim();
+var ARROWS = { call: "->>", async: "-)", reply: "-->>" };
+function freeForm(els) {
+  const actors = els.flatMap((e) => e.t === "life" ? [e] : []).sort((a, b) => a.x - b.x);
+  const at = new Map(actors.map((a, i) => [a.id, i]));
+  const steps = els.flatMap(
+    (e) => e.t === "arrow" && e.ly !== void 0 && at.has(e.a ?? "") && at.has(e.b ?? "") ? [{ e, y: actors[at.get(e.a)].y + e.ly }] : []
+  ).sort((p, q2) => p.y - q2.y).map(({ e }) => ({ from: at.get(e.a), to: at.get(e.b), text: e.text, kind: e.kind }));
+  return actors.length ? [{ text: "", actors: actors.map((a) => a.text), steps }] : [];
+}
+function toMermaid(els) {
+  return [...els.flatMap((e) => e.t === "seq" ? [e] : []), ...freeForm(els)].map(
+    (e) => [
+      ...e.text.trim() ? [`%% ${safe(e.text)}`] : [],
+      "sequenceDiagram",
+      "  autonumber",
+      ...e.actors.map((a, i) => `  participant P${i + 1} as ${safe(a) || `Participant ${i + 1}`}`),
+      ...e.steps.map((s) => `  P${s.from + 1}${ARROWS[s.kind ?? "call"]}P${s.to + 1}: ${safe(s.text)}`),
+      ""
+    ].join("\n")
+  ).join("\n");
+}
+
+// ../shared/src/mermaid.ts
+function nodesToMermaid(els) {
+  const nodes = els.filter((e) => e.t === "node" && !!kindOf(e.node));
+  const family = (e) => e.node.split(".")[0];
+  const blocks = [
+    flowchart(
+      nodes.filter((e) => !["state", "uml", "c4"].includes(family(e))),
+      els
+    ),
+    states(
+      nodes.filter((e) => family(e) === "state"),
+      els
+    ),
+    classes(
+      nodes.filter((e) => family(e) === "uml"),
+      els
+    ),
+    c4(
+      nodes.filter((e) => family(e) === "c4"),
+      els
+    )
+  ];
+  return blocks.filter(Boolean).join("\n");
+}
+var q = (s) => `"${s.replace(/#/g, "#35;").replace(/"/g, "#quot;").replace(/\s*\n\s*/g, "<br/>").trim()}"`;
+var isFrame = (e) => e.t === "node" && kindOf(e.node)?.shape === "frame";
+var area = (e) => e.w * e.h;
+function parents(items, frames) {
+  const parent = /* @__PURE__ */ new Map();
+  for (const e of items) {
+    const around = frames.filter((f) => f !== e && area(f) > area(e) && contents(f, [e]).length).sort((a, b) => area(a) - area(b))[0];
+    if (around) parent.set(e.id, around.id);
+  }
+  return parent;
+}
+var linksIn = (els, ids) => els.filter((e) => e.t === "arrow" && !!e.a && !!e.b && ids.has(e.a) && ids.has(e.b));
+var idsFor = (items) => new Map(items.map((e, i) => [e.id, `n${i + 1}`]));
+function nest(items, parent, write) {
+  const kids = (id) => items.filter((e) => parent.get(e.id) === id);
+  const walk = (id) => kids(id).flatMap(
+    (e) => write(
+      e,
+      walk(e.id).map((l) => "  " + l)
+    )
+  );
+  return walk(void 0).map((l) => "  " + l);
+}
+var FLOW = {
+  rect: ["[", "]"],
+  round: ["(", ")"],
+  pill: ["([", "])"],
+  diamond: ["{", "}"],
+  ellipse: ["((", "))"],
+  circle: ["((", "))"],
+  cylinder: ["[(", ")]"],
+  parallelogram: ["[/", "/]"],
+  hexagon: ["{{", "}}"],
+  document: ["[", "]"],
+  person: ["[", "]"],
+  cloud: ["(", ")"],
+  frame: ["[", "]"],
+  dot: ["((", "))"],
+  ring: ["(((", ")))"]
+};
+function flowchart(nodes, els) {
+  if (!nodes.length) return "";
+  const svcs = els.filter((e) => e.t === "svc");
+  const items = [...nodes, ...svcs];
+  const ids = idsFor(items);
+  const parent = parents(items, nodes.filter(isFrame));
+  const title = (e) => e.t === "svc" ? e.text || SVC[e.svc]?.name || e.svc : [e.text || (kindOf(e.node).shape === "dot" || kindOf(e.node).shape === "ring" ? " " : ""), e.sub].filter(Boolean).join("\n");
+  const body = nest(items, parent, (e, inner) => {
+    const id = ids.get(e.id);
+    if (isFrame(e) || inner.length) return [`subgraph ${id} [${q(title(e))}]`, ...inner, "end"];
+    const [open, close] = e.t === "svc" ? ["[", "]"] : FLOW[kindOf(e.node).shape];
+    return [`${id}${open}${q(title(e) || " ")}${close}`];
+  });
+  const links = linksIn(els, ids).map((a) => {
+    const line2 = (a.both ? "<" : "") + (a.dash ? "-.->" : "-->");
+    return `  ${ids.get(a.a)} ${line2}${a.text.trim() ? `|${q(a.text)}|` : ""} ${ids.get(a.b)}`;
+  });
+  const xs = nodes.flatMap((e) => [e.x, e.x + e.w]), ys = nodes.flatMap((e) => [e.y, e.y + e.h]);
+  const tall = Math.max(...ys) - Math.min(...ys) > Math.max(...xs) - Math.min(...xs);
+  return [`flowchart ${tall ? "TD" : "LR"}`, ...body, ...links, ""].join("\n");
+}
+function states(nodes, els) {
+  if (!nodes.length) return "";
+  const ids = idsFor(nodes);
+  const ref = (id) => {
+    const shape = kindOf(nodes.find((e) => e.id === id).node).shape;
+    return shape === "dot" || shape === "ring" ? "[*]" : ids.get(id);
+  };
+  const parent = parents(nodes, nodes.filter(isFrame));
+  const body = nest(nodes, parent, (e, inner) => {
+    const id = ids.get(e.id), shape = kindOf(e.node).shape;
+    if (shape === "dot" || shape === "ring") return [];
+    if (isFrame(e)) return [`state ${q(e.text || "Composite")} as ${id} {`, ...inner, "}"];
+    if (shape === "diamond") return [`state ${id} <<choice>>`];
+    return [`state ${q(e.text || "State")} as ${id}`, ...e.sub ? [`${id} : ${line(e.sub)}`] : []];
+  });
+  const links = linksIn(els, ids).map(
+    (a) => `  ${ref(a.a)} --> ${ref(a.b)}${a.text.trim() ? ` : ${line(a.text)}` : ""}`
+  );
+  return ["stateDiagram-v2", ...body, ...links, ""].join("\n");
+}
+var line = (s) => s.replace(/\s*\n\s*/g, " ").replace(/[#;]/g, (c) => c === "#" ? "#35;" : "#59;").trim();
+function classes(nodes, els) {
+  if (!nodes.length) return "";
+  const ids = idsFor(nodes);
+  const out2 = ["classDiagram"];
+  for (const e of nodes) {
+    const id = ids.get(e.id);
+    if (e.node === "uml.package") out2.push(`  %% package ${line(e.text)}`);
+    else if (e.node === "uml.note") out2.push(`  note ${q(e.text)}`);
+    else {
+      const members = (e.body ?? "").split("\n").filter((l) => l.trim() && l.trim() !== "---");
+      out2.push(`  class ${id}[${q(e.text || "Class")}]${members.length ? " {" : ""}`);
+      if (members.length) out2.push(...members.map((m) => `    ${m.trim()}`), "  }");
+      if (e.node === "uml.interface") out2.push(`  <<interface>> ${id}`);
+      if (e.node === "uml.enum") out2.push(`  <<enumeration>> ${id}`);
+    }
+  }
+  const real = new Map([...ids].filter(([id]) => !["uml.package", "uml.note"].includes(nodeOf(nodes, id))));
+  for (const a of linksIn(els, real)) {
+    const [from, to] = [real.get(a.a), real.get(a.b)];
+    if (/extends|inherits/i.test(a.text)) out2.push(`  ${to} <|-- ${from}`);
+    else if (/implements|realizes/i.test(a.text)) out2.push(`  ${to} <|.. ${from}`);
+    else out2.push(`  ${from} ${a.dash ? "..>" : "-->"} ${to}${a.text.trim() ? ` : ${line(a.text)}` : ""}`);
+  }
+  return [...out2, ""].join("\n");
+}
+var nodeOf = (nodes, id) => nodes.find((e) => e.id === id).node;
+function c4(nodes, els) {
+  if (!nodes.length) return "";
+  const ids = idsFor(nodes);
+  const s = (t) => `"${t.replace(/"/g, "'").replace(/\s*\n\s*/g, " ").trim()}"`;
+  const tech = (e) => (e.sub ?? "").replace(/^\[(?:[^:\]]*:\s*)?([^\]]*)\]$/, "$1").trim();
+  const parent = parents(nodes, nodes.filter(isFrame));
+  const MACRO = {
+    "c4.person": "Person",
+    "c4.system": "System",
+    "c4.external": "System_Ext",
+    "c4.container": "Container",
+    "c4.db": "ContainerDb",
+    "c4.component": "Component"
+  };
+  const body = nest(nodes, parent, (e, inner) => {
+    const id = ids.get(e.id);
+    if (isFrame(e)) return [`Boundary(${id}, ${s(e.text || "Boundary")}) {`, ...inner, "}"];
+    const m = MACRO[e.node] ?? "System";
+    const sub = tech(e);
+    const known = /^\[?(Person|Software System|External System)\]?$/i.test(sub);
+    return [
+      m.startsWith("Container") || m === "Component" ? `${m}(${id}, ${s(e.text)}, ${s(sub === "database" ? "" : sub)})` : `${m}(${id}, ${s(e.text)}${sub && !known ? `, ${s(sub)}` : ""})`
+    ];
+  });
+  const links = linksIn(els, ids).map((a) => `  Rel(${ids.get(a.a)}, ${ids.get(a.b)}, ${s(a.text)})`);
+  const level = nodes.some((e) => e.node === "c4.component") ? "C4Component" : nodes.some((e) => e.node === "c4.container" || e.node === "c4.db") ? "C4Container" : "C4Context";
+  return [level, ...body, ...links, ""].join("\n");
+}
+
 // scripts/excaliarch.ts
 var SITE = (process.env.EXCALIARCH_URL ?? "https://www.excaliarch.com").replace(/\/$/, "");
 var MADE = join(process.env.EXCALIARCH_HOME ?? join(homedir(), ".excaliarch"), "links.json");
 var args = process.argv.slice(2);
 var local = args.includes("--local");
 var [cmd, file, out] = args.filter((a) => a !== "--local");
-if (!["check", "show", "review", "link", "pull"].includes(cmd) || !file) {
+if (!["check", "show", "review", "mermaid", "link", "pull"].includes(cmd) || !file) {
   console.error(
-    "usage: excaliarch.mjs check|show|review|link [--local] <file.excaliarch>\n       excaliarch.mjs pull <link or file> [out.excaliarch]"
+    "usage: excaliarch.mjs check|show|review|mermaid|link [--local] <file.excaliarch>\n       excaliarch.mjs pull <link or file> [out.excaliarch]"
   );
   process.exit(2);
 }
@@ -1106,6 +1311,10 @@ if (result.errors) {
 if (cmd === "check") console.log(`OK: ${result.els.length} elements`);
 if (cmd === "show") console.log(outlineDrawing(result.els));
 if (cmd === "review") console.log(reviewDrawing(result.els));
+if (cmd === "mermaid")
+  console.log(
+    [toMermaid(result.els), nodesToMermaid(result.els)].filter(Boolean).join("\n") || 'Nothing to write as Mermaid: it covers sequence diagrams and diagram library shapes (t: "node").'
+  );
 if (cmd === "pull") {
   const to = out ?? "design.excaliarch";
   writeFileSync(to, toDrawingFile(result.els));
