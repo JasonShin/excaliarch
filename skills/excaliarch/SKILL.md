@@ -254,6 +254,32 @@ A cluster holds namespaces, which hold deployments and pods. Pipeline stages go 
 | `ci.deploy` | Deploy stage | Ships to an environment | parallelogram, 150 × 60 |  |
 | `ci.artifact` | Artifact | A built image or package | rect, 140 × 64 |  |
 
+### Data pipeline
+
+Sources on the left, then ingestion, the lake’s bronze, silver and gold zones (containers), the warehouse, and what reads it on the right. Put the orchestrator above the jobs it runs, with dashed arrows to them, and the tool in each subtitle (Spark, dbt, Airflow).
+
+| node | Name | What it is | Shape, size | Usual subtitle or body |
+| --- | --- | --- | --- | --- |
+| `data.source` | Source system | An app database, SaaS tool or log | cylinder, 140 × 90 |  |
+| `data.cdc` | Change data capture | Streams row changes out of a database | round, 170 × 70 | sub `Debezium` |
+| `data.ingest` | Batch ingest | Loads data on a schedule | round, 160 × 70 | sub `nightly` |
+| `data.stream` | Event stream | An ordered log of events many can read | cylinder, 160 × 90 | sub `Kafka` |
+| `data.lake` | Data lake | Files in object storage, in zones | container, 620 × 320 | sub `object storage` |
+| `data.bronze` | Bronze zone | Raw data, as it landed | container, 190 × 240 | sub `raw` |
+| `data.silver` | Silver zone | Cleaned and joined | container, 190 × 240 | sub `cleaned` |
+| `data.gold` | Gold zone | Ready for analytics and ML | container, 190 × 240 | sub `curated` |
+| `data.table` | Dataset | A table of data in the lake or warehouse | rect, 150 × 60 |  |
+| `data.batch` | Batch job | Processes data in bulk | round, 160 × 70 | sub `Spark` |
+| `data.streamjob` | Stream processor | Processes events as they arrive | round, 170 × 70 | sub `Flink` |
+| `data.transform` | Transform | SQL models that build tables | round, 160 × 70 | sub `dbt` |
+| `data.dag` | Orchestrator | Runs jobs in order, on a schedule | round, 160 × 70 | sub `Airflow` |
+| `data.warehouse` | Warehouse | Tables for analytics queries | cylinder, 160 × 100 |  |
+| `data.quality` | Quality check | Tests data before anyone uses it | hexagon, 150 × 70 |  |
+| `data.catalog` | Catalog & lineage | What data exists and where it came from | document, 160 × 80 |  |
+| `data.bi` | BI dashboard | Charts and reports for people | round, 160 × 70 |  |
+| `data.features` | Feature store | Features for ML training and serving | cylinder, 150 × 90 |  |
+| `data.reverse` | Reverse ETL | Sends warehouse data back to tools | round, 160 × 70 |  |
+
 ### ML architecture
 
 Stack layers top to bottom with the tensor shape in each subtitle, like [B, 512, 768]. Data pipelines, training and serving can sit around the model.

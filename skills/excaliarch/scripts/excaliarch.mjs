@@ -464,6 +464,12 @@ function simulate(els, failures, weak = failurePoints(els)) {
 
 // ../shared/src/library.ts
 var I = {
+  wave: "M3 7c5-4 7 4 12 0s4 0 6 0M3 12c5-4 7 4 12 0s4 0 6 0M3 17c5-4 7 4 12 0s4 0 6 0",
+  sync: "M4 12a8 8 0 0114-5M20 12a8 8 0 01-14 5M18 3v4h-4M6 21v-4h4",
+  download: "M12 3v11M7 10l5 5 5-5M4 17v4h16v-4",
+  dag: "M4 4h6v5H4zM14 15h6v5h-6zM7 9v8h7M10 6h7v9",
+  find: "M10 4a6 6 0 100 12 6 6 0 000-12M15 15l6 6",
+  send: "M3 12l18-8-8 18-2-8z",
   play: "M8 5l11 7-11 7z",
   gear: "M12 9a3 3 0 100 6 3 3 0 000-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
   db: "M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0",
@@ -673,6 +679,121 @@ var LIBRARIES = [
     ]
   },
   {
+    id: "data",
+    name: "Data pipeline",
+    about: "Ingest, store, transform and serve data",
+    icon: "M3 5h5v4H3zM16 15h5v4h-5zM8 7h4a2 2 0 012 2v6a2 2 0 002 2",
+    color: "#d9480f",
+    hint: "Sources on the left, then ingestion, the lake\u2019s bronze, silver and gold zones (containers), the warehouse, and what reads it on the right. Put the orchestrator above the jobs it runs, with dashed arrows to them, and the tool in each subtitle (Spark, dbt, Airflow).",
+    kinds: [
+      k("data.source", "Source system", "An app database, SaaS tool or log", "cylinder", 140, 90, "#495057", {
+        icon: I.db
+      }),
+      k(
+        "data.cdc",
+        "Change data capture",
+        "Streams row changes out of a database",
+        "round",
+        170,
+        70,
+        "#d9480f",
+        {
+          icon: I.sync,
+          sub: "Debezium"
+        }
+      ),
+      k("data.ingest", "Batch ingest", "Loads data on a schedule", "round", 160, 70, "#d9480f", {
+        icon: I.download,
+        sub: "nightly"
+      }),
+      k(
+        "data.stream",
+        "Event stream",
+        "An ordered log of events many can read",
+        "cylinder",
+        160,
+        90,
+        "#c2255c",
+        {
+          icon: I.wave,
+          sub: "Kafka"
+        }
+      ),
+      k("data.lake", "Data lake", "Files in object storage, in zones", "frame", 620, 320, "#0c8599", {
+        sub: "object storage"
+      }),
+      k("data.bronze", "Bronze zone", "Raw data, as it landed", "frame", 190, 240, "#c06c2b", { sub: "raw" }),
+      k("data.silver", "Silver zone", "Cleaned and joined", "frame", 190, 240, "#868e96", { sub: "cleaned" }),
+      k("data.gold", "Gold zone", "Ready for analytics and ML", "frame", 190, 240, "#d4a017", {
+        sub: "curated"
+      }),
+      k("data.table", "Dataset", "A table of data in the lake or warehouse", "rect", 150, 60, "#0c8599", {
+        icon: I.grid
+      }),
+      k("data.batch", "Batch job", "Processes data in bulk", "round", 160, 70, "#e8590c", {
+        icon: I.gear,
+        sub: "Spark"
+      }),
+      k(
+        "data.streamjob",
+        "Stream processor",
+        "Processes events as they arrive",
+        "round",
+        170,
+        70,
+        "#e8590c",
+        {
+          icon: I.bolt,
+          sub: "Flink"
+        }
+      ),
+      k("data.transform", "Transform", "SQL models that build tables", "round", 160, 70, "#e8590c", {
+        icon: I.layers,
+        sub: "dbt"
+      }),
+      k("data.dag", "Orchestrator", "Runs jobs in order, on a schedule", "round", 160, 70, "#7048e8", {
+        icon: I.dag,
+        sub: "Airflow"
+      }),
+      k("data.warehouse", "Warehouse", "Tables for analytics queries", "cylinder", 160, 100, "#1971c2", {
+        icon: I.chart
+      }),
+      k("data.quality", "Quality check", "Tests data before anyone uses it", "hexagon", 150, 70, "#2f9e44", {
+        icon: I.check
+      }),
+      k(
+        "data.catalog",
+        "Catalog & lineage",
+        "What data exists and where it came from",
+        "document",
+        160,
+        80,
+        "#495057",
+        {
+          icon: I.find
+        }
+      ),
+      k("data.bi", "BI dashboard", "Charts and reports for people", "round", 160, 70, "#1971c2", {
+        icon: I.chart
+      }),
+      k(
+        "data.features",
+        "Feature store",
+        "Features for ML training and serving",
+        "cylinder",
+        150,
+        90,
+        "#c2255c",
+        {
+          icon: I.grid
+        }
+      ),
+      k("data.reverse", "Reverse ETL", "Sends warehouse data back to tools", "round", 160, 70, "#d9480f", {
+        icon: I.send
+      })
+    ]
+  },
+  {
     id: "ml",
     name: "ML architecture",
     about: "Layers, data and training and serving",
@@ -789,7 +910,22 @@ var ISO = [
   "ml.serve",
   "fe.store",
   "fe.cache",
-  "fe.bundle"
+  "fe.bundle",
+  "data.source",
+  "data.cdc",
+  "data.ingest",
+  "data.stream",
+  "data.table",
+  "data.batch",
+  "data.streamjob",
+  "data.transform",
+  "data.dag",
+  "data.warehouse",
+  "data.quality",
+  "data.catalog",
+  "data.bi",
+  "data.features",
+  "data.reverse"
 ];
 for (const kd of LIBRARIES.flatMap((l) => l.kinds)) if (ISO.includes(kd.id)) kd.iso = true;
 var KINDS = new Map(LIBRARIES.flatMap((l) => l.kinds.map((kd) => [kd.id, kd])));
