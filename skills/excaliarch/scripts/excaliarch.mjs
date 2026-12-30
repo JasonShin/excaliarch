@@ -2,7 +2,9 @@
 // Generated from the Excaliarch app (npm run skill -w server). Checks, shows and links .excaliarch files.
 
 // scripts/excaliarch.ts
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 
 // ../shared/src/types.ts
 var METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -715,6 +717,7 @@ function reviewDrawing(els) {
 
 // scripts/excaliarch.ts
 var SITE = (process.env.EXCALIARCH_URL ?? "https://www.excaliarch.com").replace(/\/$/, "");
+var MADE = join(process.env.EXCALIARCH_HOME ?? join(homedir(), ".excaliarch"), "links.json");
 var args = process.argv.slice(2);
 var local = args.includes("--local");
 var [cmd, file, out] = args.filter((a) => a !== "--local");
@@ -741,8 +744,35 @@ if (cmd === "pull") {
 
 ${outlineDrawing(result.els)}`);
 }
-if (cmd === "link") console.log(local ? await toDrawingLink(result.els, SITE) : await shortLink(result.els));
-async function shortLink(els) {
+if (cmd === "link")
+  console.log(local ? await toDrawingLink(result.els, SITE) : await shortLink(result.els, file));
+function readMade() {
+  try {
+    return JSON.parse(readFileSync(MADE, "utf8"));
+  } catch {
+    return {};
+  }
+}
+async function replaceLink(from, id, token) {
+  const made = readMade();
+  const key = resolve(from);
+  const old = made[key];
+  if (old && old.site === SITE && old.id !== id) {
+    const res = await fetch(`${SITE}/api/shares/${old.id}`, {
+      method: "DELETE",
+      headers: { "x-share-token": old.token }
+    }).catch(() => null);
+    if (res && (res.ok || res.status === 404))
+      console.error(
+        `The previous link for this file no longer works (${SITE}/o/${old.id}); share this one instead.`
+      );
+  }
+  if (!token) return;
+  made[key] = { site: SITE, id, token };
+  mkdirSync(join(MADE, ".."), { recursive: true });
+  writeFileSync(MADE, JSON.stringify(made, null, 2), { mode: 384 });
+}
+async function shortLink(els, from) {
   const sealed = await sealDrawing(els);
   try {
     const res = await fetch(`${SITE}/api/shares`, {
@@ -752,7 +782,10 @@ async function shortLink(els) {
       body: JSON.stringify({ box: sealed.box })
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.id) return `${SITE}/o/${body.id}#k=${sealed.key}`;
+    if (res.ok && body.id) {
+      await replaceLink(from, body.id, body.token);
+      return `${SITE}/o/${body.id}#k=${sealed.key}`;
+    }
     console.error(`Couldn\u2019t make a short link (${body.message ?? res.status}); here is a long one instead.`);
   } catch (err) {
     console.error(`Couldn\u2019t reach ${SITE} (${err.message}); here is a long link instead.`);
@@ -778,6 +811,7 @@ async function pull(from) {
   try {
     const res = await fetch(`${SITE}/api/shares/${id}`);
     if (res.status === 404) return { errors: ["no drawing has that link: check it was copied whole"] };
+    if (res.status === 410) return { errors: ["this link has expired: ask for a new one"] };
     if (!res.ok) return { errors: [`${url.origin} answered ${res.status}`] };
     const got = await res.json();
     return got.box ? openSealed(got.box, keyFromHash(url.hash)) : checkDrawingFile(JSON.stringify(got.els));
