@@ -479,9 +479,28 @@ var FIELDS = {
   diamond: [...COMMON, "w", "h", "text"],
   table: [...COMMON, "w", "h", "text", "fields"],
   api: [...COMMON, "w", "h", "text", "api"],
+  seq: [...COMMON, "w", "h", "text", "actors", "steps"],
+  life: [...COMMON, "w", "h", "text"],
   text: [...COMMON, "text"],
   draw: [...COMMON, "pts", "text"],
-  arrow: ["id", "t", "a", "b", "text", "x1", "y1", "x2", "y2", "dash", "both", "card", "color", "g"]
+  arrow: [
+    "id",
+    "t",
+    "a",
+    "b",
+    "text",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "dash",
+    "both",
+    "card",
+    "ly",
+    "kind",
+    "color",
+    "g"
+  ]
 };
 var NEEDS = {
   svc: ["x", "y", "w", "h", "svc", "text", "o"],
@@ -490,11 +509,13 @@ var NEEDS = {
   diamond: ["x", "y", "w", "h", "text"],
   table: ["x", "y", "w", "h", "text", "fields"],
   api: ["x", "y", "w", "h", "text", "api"],
+  seq: ["x", "y", "w", "h", "text", "actors", "steps"],
+  life: ["x", "y", "w", "h", "text"],
   text: ["x", "y", "text"],
   draw: ["x", "y", "pts"],
   arrow: ["a", "b", "text"]
 };
-var NUMS = /* @__PURE__ */ new Set(["x", "y", "w", "h", "x1", "y1", "x2", "y2"]);
+var NUMS = /* @__PURE__ */ new Set(["x", "y", "w", "h", "x1", "y1", "x2", "y2", "ly"]);
 function problems(e, ids) {
   const out2 = [];
   const fields = FIELDS[e.t];
@@ -509,6 +530,8 @@ function problems(e, ids) {
     if (k === "g" && str(v) && v.length > 40) out2.push("g is over 40 characters");
     if (k === "color" && !(str(v) && /^#[0-9a-f]{6}$/.test(v))) out2.push("color must look like #1971c2");
     if ((k === "dash" || k === "both") && typeof v !== "boolean") out2.push(`${k} must be true or false`);
+    if (k === "kind" && e.t === "arrow" && v !== "async" && v !== "reply")
+      out2.push("kind must be async or reply");
     if (k === "card" && !CARDS.includes(v))
       out2.push(`card must be one of ${CARDS.join(", ")}`);
   }
@@ -537,6 +560,19 @@ function problems(e, ids) {
       });
   }
   if (e.t === "api" && !Array.isArray(e.api)) out2.push("api must be a list");
+  if (e.t === "seq") {
+    const actors = e.actors;
+    if (!Array.isArray(actors) || !actors.every(str)) out2.push("actors must be a list of names");
+    else if (!Array.isArray(e.steps)) out2.push("steps must be a list");
+    else
+      e.steps.forEach((s, i) => {
+        const at = (n) => Number.isInteger(n) && n >= 0 && n < actors.length;
+        if (!at(s?.from) || !at(s?.to) || !str(s?.text) || s?.kind !== void 0 && !["async", "reply"].includes(s.kind))
+          out2.push(
+            `steps[${i}] needs from and to (participant numbers from 0), text, and kind async or reply if any`
+          );
+      });
+  }
   if ((e.t === "svc" || e.t === "api") && Array.isArray(e.api))
     e.api.forEach((a, i) => {
       if (!METHODS.includes(a?.method) || !["path", "req", "res", "note"].every((k) => str(a?.[k])) || a?.status !== void 0 && !str(a.status))
