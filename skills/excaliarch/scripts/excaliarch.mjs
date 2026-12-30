@@ -580,7 +580,9 @@ var b64 = (bytes) => {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 var unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-var pack = (els) => new Response(new Blob([JSON.stringify(els)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+var pack = (els) => new Response(
+  new Blob([JSON.stringify(els)]).stream().pipeThrough(new CompressionStream("deflate-raw"))
+).arrayBuffer();
 async function unpack(bytes) {
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
   const parts = [];
@@ -613,11 +615,14 @@ async function sealDrawing(els) {
   return { box: { v: 1, iv: b64(iv), data: b64(data) }, key: b64(await crypto.subtle.exportKey("raw", key)) };
 }
 async function openSealed(box, key) {
-  if (!key) return { errors: ["this link is missing its key: copy the whole link, including the part after #"] };
+  if (!key)
+    return { errors: ["this link is missing its key: copy the whole link, including the part after #"] };
   try {
     const k = await crypto.subtle.importKey("raw", unb64(key), "AES-GCM", false, ["decrypt"]);
     const iv = unb64(box.iv);
-    return await unpack(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, k, unb64(box.data)));
+    return await unpack(
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv }, k, unb64(box.data))
+    );
   } catch {
     return { errors: ["the link is damaged: copy the whole link"] };
   }
