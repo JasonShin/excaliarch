@@ -363,7 +363,7 @@ function simulate(els, failures, weak = failurePoints(els)) {
       }
     return false;
   }
-  const ends = (n) => fwd.get(n.id).every((m) => fwdReaches(m, n.id));
+  const ends = (n) => fwd.get(n.id).every((m) => is(g.get(m), SIDE) && !fwd.get(m).length || fwdReaches(m, n.id));
   const clients = g.all("client");
   const journeys0 = clients.flatMap(
     (c) => walk([c]).filter((n) => ends(n) && !is(n, SIDE) && !is(n, "client")).sort((a, b) => g.nodes.indexOf(a) - g.nodes.indexOf(b)).map((d) => [c, d])
@@ -379,6 +379,10 @@ function simulate(els, failures, weak = failurePoints(els)) {
   const down = (n) => failures.down.includes(n.id) || failures.zone && singleZone(is, n) && !n.o.az;
   const downAuth = (n) => outs(n).find((m) => is(m, "auth") && down(m));
   const downCache = (n) => outs(n).find((m) => is(m, "cache") && down(m));
+  const lostCache = (n) => {
+    const c = downCache(n);
+    return c && ![...outs(n), ...outs(c)].some((m) => is(m, "db")) ? c : void 0;
+  };
   const front = new Set([...clients, ...walk(clients, (n) => !is(n, "async"))].map((n) => n.id));
   const cached = (n) => g.edges.some(
     (e) => e.t === n.id && (is(g.get(e.f), "cache") && !down(g.get(e.f)) || outs(g.get(e.f)).some((m) => is(m, "cache") && !down(m)))
@@ -389,7 +393,7 @@ function simulate(els, failures, weak = failurePoints(els)) {
   function judgeJourney(c, d) {
     let cause = null;
     const blocked = (n) => {
-      const hit = down(n) && !is(n, "cache") ? n : downAuth(n);
+      const hit = down(n) && !is(n, "cache") ? n : downAuth(n) ?? lostCache(n);
       if (hit && !cause && reaches(n, d)) cause = hit;
       return !!hit;
     };
@@ -401,7 +405,7 @@ function simulate(els, failures, weak = failurePoints(els)) {
     const handoffs = sync.filter((n) => is(n, "async") && !down(n) && reaches(n, d));
     const later = walk(handoffs, (n) => !blocked(n) && pass(n));
     for (const n of [...sync, ...later]) if (!down(n) || is(n, "cache")) received.add(n.id);
-    const got = (list) => list.some((n) => n.id === d.id && !down(n));
+    const got = (list) => list.some((n) => n.id === d.id && !down(n) && !blocked(n));
     const arrived = got(sync) || got(later);
     if (!arrived && handoffs.length) return { from: c.id, to: d.id, result: "delayed", cause: handoffs[0].id };
     if (!arrived) return { from: c.id, to: d.id, result: "broken", cause: cause?.id ?? null };
