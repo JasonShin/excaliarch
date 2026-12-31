@@ -941,6 +941,151 @@ function contents(frame, els) {
   );
 }
 
+// ../shared/src/prices.ts
+var sized = (s, m, l, perGB) => ({
+  kind: "sized",
+  tiers: [s, m, l].map(([name, month]) => ({ name, month })),
+  ...perGB ? { perGB } : {}
+});
+var use = (r) => ({ kind: "usage", ...r });
+var FREE = {
+  client: { kind: "free", why: "your users" },
+  psp: { kind: "free", why: "charged per payment by the provider" },
+  push: { kind: "free", why: "phone push services are free to send" },
+  thirdparty: { kind: "free", why: "priced by whoever runs it" }
+};
+var PRICES = {
+  aws: {
+    ...FREE,
+    dns: use({ base: 0.5, perMReq: 0.4 }),
+    cloudfront: use({ perGBOut: 0.085, perMReq: 1 }),
+    waf: use({ base: 8, perMReq: 0.6 }),
+    alb: use({ base: 22, perGBOut: 8e-3 }),
+    apigw: use({ perMReq: 3.5 }),
+    ws: use({ perMReq: 1.25 }),
+    lambda: use({ perMReq: 1.87 }),
+    ecs: sized(["Fargate 0.5 vCPU, 1 GB", 18], ["Fargate 1 vCPU, 2 GB", 36], ["Fargate 4 vCPU, 8 GB", 144]),
+    eks: sized(
+      ["control plane + 2\xD7 t3.medium", 134],
+      ["control plane + 2\xD7 m6i.large", 213],
+      ["control plane + 2\xD7 m6i.2xlarge", 634]
+    ),
+    ec2: sized(["t3.medium", 30.37], ["m6i.large", 70.08], ["m6i.2xlarge", 280.32]),
+    mediaconvert: use({ perGB: 0.5 }),
+    rds: sized(["db.t4g.small", 23.36], ["db.m7g.large", 122.64], ["db.m7g.2xlarge", 490.56], 0.115),
+    dynamo: use({ perMReq: 0.45, perGB: 0.25 }),
+    redis: sized(["cache.t4g.small", 23.36], ["cache.m7g.large", 115.34], ["cache.m7g.2xlarge", 461.36]),
+    s3: use({ perGB: 0.023, perMReq: 0.5 }),
+    opensearch: sized(
+      ["t3.small.search", 26.28],
+      ["m6g.large.search", 93.44],
+      ["r6g.xlarge.search", 244.55],
+      0.122
+    ),
+    redshift: sized(["dc2.large", 182.5], ["ra3.xlplus", 792.78], ["ra3.4xlarge", 2379.8], 0.024),
+    athena: use({ perGB: 0.05 }),
+    sqs: use({ perMReq: 1.2 }),
+    sns: use({ perMReq: 0.5 }),
+    eventbridge: use({ perMReq: 1 }),
+    kinesis: use({ base: 10.95, perMReq: 0.03 }),
+    msk: sized(
+      ["2\xD7 kafka.t3.small", 66.58],
+      ["3\xD7 kafka.m7g.large", 446.76],
+      ["3\xD7 kafka.m7g.2xlarge", 1787.04],
+      0.1
+    ),
+    firehose: use({ perMReq: 0.15 }),
+    stepfn: use({ perMReq: 1 }),
+    cognito: use({ perKUser: 5.5 }),
+    secrets: use({ base: 2 }),
+    cloudwatch: use({ base: 10, perMReq: 0.5 })
+  },
+  gcp: {
+    ...FREE,
+    dns: use({ base: 0.2, perMReq: 0.4 }),
+    cloudfront: use({ perGBOut: 0.08, perMReq: 0.75 }),
+    waf: use({ base: 6, perMReq: 0.75 }),
+    alb: use({ base: 18.25, perGBOut: 8e-3 }),
+    apigw: use({ perMReq: 3 }),
+    ws: use({ perMReq: 1 }),
+    lambda: use({ perMReq: 2.05 }),
+    ecs: sized(
+      ["Cloud Run 0.5 vCPU, 1 GB", 28.9],
+      ["Cloud Run 1 vCPU, 2 GB", 57.8],
+      ["Cloud Run 4 vCPU, 8 GB", 231.3]
+    ),
+    eks: sized(
+      ["cluster fee + 2\xD7 e2-medium", 121.9],
+      ["cluster fee + 2\xD7 n2-standard-2", 214.8],
+      ["cluster fee + 2\xD7 n2-standard-8", 640.2]
+    ),
+    ec2: sized(["e2-medium", 24.46], ["n2-standard-2", 70.9], ["n2-standard-8", 283.6]),
+    mediaconvert: use({ perGB: 0.5 }),
+    rds: sized(["db-g1-small", 25.55], ["2 vCPU, 7.5 GB", 98.6], ["8 vCPU, 30 GB", 394.5], 0.17),
+    dynamo: use({ perMReq: 0.84, perGB: 0.18 }),
+    redis: sized(["Basic 1 GB", 35.77], ["Basic 5 GB", 98.55], ["Standard 13 GB", 394.2]),
+    s3: use({ perGB: 0.02, perMReq: 0.4 }),
+    opensearch: sized(
+      ["Elastic 1 node small", 30],
+      ["Elastic 2 nodes", 100],
+      ["Elastic 3 nodes large", 260],
+      0.12
+    ),
+    redshift: use({ perGB: 0.0825 }),
+    athena: use({ perGB: 0.0625 }),
+    sqs: use({ perMReq: 0.08 }),
+    sns: use({ perMReq: 0.08 }),
+    eventbridge: use({ perMReq: 0.4 }),
+    kinesis: use({ perMReq: 0.08 }),
+    msk: sized(["3 vCPU", 220], ["6 vCPU", 450], ["24 vCPU", 1700], 0.1),
+    firehose: use({ perMReq: 0.15 }),
+    stepfn: use({ perMReq: 50 }),
+    cognito: use({ perKUser: 5.5 }),
+    secrets: use({ base: 0.3 }),
+    cloudwatch: use({ base: 5, perMReq: 0.5 })
+  },
+  azure: {
+    ...FREE,
+    dns: use({ base: 0.5, perMReq: 0.4 }),
+    cloudfront: use({ base: 35, perGBOut: 0.083, perMReq: 0.9 }),
+    waf: use({ base: 10, perMReq: 0.6 }),
+    alb: use({ base: 185, perGBOut: 8e-3 }),
+    apigw: use({ perMReq: 4.2 }),
+    ws: use({ base: 49, perMReq: 1 }),
+    lambda: use({ perMReq: 1.8 }),
+    ecs: sized(
+      ["Container Apps 0.5 vCPU, 1 GB", 39.4],
+      ["Container Apps 1 vCPU, 2 GB", 78.8],
+      ["Container Apps 4 vCPU, 8 GB", 315.4]
+    ),
+    eks: sized(
+      ["Standard tier + 2\xD7 B2s", 133.7],
+      ["Standard tier + 2\xD7 D2s v5", 213.2],
+      ["Standard tier + 2\xD7 D8s v5", 633.6]
+    ),
+    ec2: sized(["B2s", 30.37], ["D2s v5", 70.08], ["D8s v5", 280.32]),
+    mediaconvert: use({ perGB: 0.5 }),
+    rds: sized(["B1ms", 12.41], ["D2ds v5", 129.94], ["D8ds v5", 519.76], 0.115),
+    dynamo: use({ perMReq: 0.45, perGB: 0.25 }),
+    redis: sized(["C0 Basic", 16.06], ["C1 Standard", 101], ["C3 Standard", 402]),
+    s3: use({ perGB: 0.018, perMReq: 0.4 }),
+    opensearch: sized(["AI Search Basic", 73.73], ["AI Search S1", 245.28], ["AI Search S2", 981.12]),
+    redshift: sized(["DW100c", 876], ["DW300c", 2628], ["DW1000c", 8760], 0.023),
+    athena: use({ perGB: 0.05 }),
+    sqs: use({ base: 9.81, perMReq: 0.8 }),
+    sns: use({ perMReq: 0.6 }),
+    eventbridge: use({ perMReq: 0.6 }),
+    kinesis: use({ base: 21.9, perMReq: 0.028 }),
+    msk: sized(["Event Hubs 1 TU", 21.9], ["Event Hubs 10 TU", 219], ["Event Hubs Premium 1 PU", 900], 0.1),
+    firehose: use({ base: 73, perMReq: 0.15 }),
+    stepfn: use({ perMReq: 125 }),
+    cognito: use({ perKUser: 3.25 }),
+    secrets: use({ base: 0.5 }),
+    cloudwatch: use({ base: 5, perMReq: 2.3 })
+  }
+};
+var isSized = (svc) => PRICES.aws[svc]?.kind === "sized";
+
 // ../shared/src/file.ts
 function toDrawingFile(els) {
   return JSON.stringify({ type: "excaliarch", version: 1, elements: els }, null, 2);
@@ -952,7 +1097,7 @@ var num = (v) => typeof v === "number" && Number.isFinite(v);
 var str = (v) => typeof v === "string";
 var COMMON = ["id", "t", "x", "y", "color", "g"];
 var FIELDS = {
-  svc: [...COMMON, "svc", "w", "h", "text", "o", "tables", "api"],
+  svc: [...COMMON, "svc", "w", "h", "text", "o", "size", "tables", "api"],
   rect: [...COMMON, "w", "h", "text"],
   ellipse: [...COMMON, "w", "h", "text"],
   diamond: [...COMMON, "w", "h", "text"],
@@ -1021,6 +1166,10 @@ function problems(e, ids) {
   if (e.t === "svc") {
     const svc = SVC[e.svc];
     if (!svc) out2.push(`svc ${JSON.stringify(e.svc)} isn\u2019t a known service`);
+    if ("size" in e) {
+      if (e.size !== "m" && e.size !== "l") out2.push('size must be "m" or "l" (leave it out for small)');
+      else if (svc && !isSized(svc.id)) out2.push(`size isn\u2019t a setting of ${svc.name}: it\u2019s priced per use`);
+    }
     const o = e.o;
     if (typeof o !== "object" || o === null || Array.isArray(o)) {
       if ("o" in e) out2.push('o must be an object of settings, like {"az": true}');

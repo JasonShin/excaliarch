@@ -53,7 +53,7 @@ A bare list of elements is accepted too. Every element has a unique `id` (1 to 4
 
 | t | Fields | Notes |
 | --- | --- | --- |
-| `svc` | `id, t, svc, x, y, w, h, text, o`, optional `tables`, `api`, `color`, `g` | A cloud service. `svc` is an id from the tables below. `w: 136, h: 92` is the normal size. `text` is its label (`""` shows the service name). `o` holds the settings switched on, like `{"az": true}`, `{}` for none |
+| `svc` | `id, t, svc, x, y, w, h, text, o`, optional `size`, `tables`, `api`, `color`, `g` | A cloud service. `svc` is an id from the tables below. `w: 136, h: 92` is the normal size. `text` is its label (`""` shows the service name). `o` holds the settings switched on, like `{"az": true}`, `{}` for none. `size` is `"m"` or `"l"` (leave it out for small) on `ecs`, `eks`, `ec2`, `rds`, `redis`, `opensearch`, `redshift`, `msk`; the cost panel prices it |
 | `rect`, `ellipse`, `diamond` | `id, t, x, y, w, h, text`, optional `color`, `g` | A shape with text inside. Use rects to frame a region (a VPC, a team) |
 | `text` | `id, t, x, y, text`, optional `color`, `g` | A note or title. `\n` breaks lines |
 | `draw` | `id, t, x, y, pts`, optional `text`, `color`, `g` | A pen stroke: `pts` is a list of `[x, y]` points relative to `x`, `y` |
