@@ -136,9 +136,9 @@ var S = {
   thirdparty: ["Third-party API", "ext", "third", "Anything you call but do not run."]
 };
 var SVC = Object.fromEntries(
-  Object.entries(S).map(([id, [name, cat, roles, about]]) => [
+  Object.entries(S).map(([id, [name, cat, roles2, about]]) => [
     id,
-    { id, name, cat, roles: roles.split(" "), about }
+    { id, name, cat, roles: roles2.split(" "), about }
   ])
 );
 var SERVICES = Object.values(SVC);
@@ -240,6 +240,8 @@ var NAMES = {
   secrets: ["Secrets vault", "Secret Manager", "Key Vault"],
   cloudwatch: ["Monitoring", "Cloud Monitoring", "Azure Monitor"]
 };
+var COL = { generic: 0, gcp: 1, azure: 2 };
+var nameOf = (id, p) => p !== "aws" && NAMES[id]?.[COL[p]] || SVC[id].name;
 var MENTIONS = [
   ...SERVICES.filter((s) => NAMES[s.id]).map((s) => [s.name, s.id]),
   ["RDS", "rds"],
@@ -942,6 +944,8 @@ function contents(frame, els) {
 }
 
 // ../shared/src/prices.ts
+var PRICES_DATE = "2026-12";
+var EGRESS = { aws: 0.09, gcp: 0.12, azure: 0.087 };
 var sized = (s, m, l, perGB) => ({
   kind: "sized",
   tiers: [s, m, l].map(([name, month]) => ({ name, month })),
@@ -1601,17 +1605,181 @@ function c4(nodes, els) {
   return [level, ...body, ...links, ""].join("\n");
 }
 
+// ../shared/src/cost.ts
+var DAYS = 30;
+var COST_CATS = {
+  edge: "Network and edge",
+  compute: "Compute",
+  data: "Databases",
+  store: "Storage and analytics",
+  msg: "Messaging",
+  ops: "Operations",
+  ext: "Outside services",
+  other: "Other"
+};
+var COST_PROVIDERS = {
+  aws: "AWS",
+  gcp: "Google Cloud",
+  azure: "Azure"
+};
+var money = (n) => n >= 10 || n === 0 ? `$${Math.round(n).toLocaleString("en-US")}` : `$${n.toFixed(2)}`;
+var bigNum = (n) => n >= 1e9 ? `${+(n / 1e9).toPrecision(3)}B` : n >= 1e6 ? `${+(n / 1e6).toPrecision(3)}M` : n >= 1e3 ? `${+(n / 1e3).toPrecision(3)}k` : `${+n.toPrecision(2)}`;
+var dataSize = (gb) => gb >= 1e3 ? `${+(gb / 1e3).toPrecision(3)} TB` : `${+gb.toPrecision(3)} GB`;
+var TIER = { m: 1, l: 2 };
+var cents = (n) => Math.round(n * 100) / 100;
+var num2 = (n) => n >= 100 ? Math.round(n).toLocaleString("en-US") : String(+n.toPrecision(2));
+var roles = (svc) => SVC[svc]?.roles ?? [];
+function costOf(els, input) {
+  const users = Math.max(0, input.users || 0) * (input.x10 ? 10 : 1);
+  const gb = Math.max(0, input.storageGb || 0);
+  const reqMonth = users * Math.max(0, input.reqPerUserDay ?? 10) * DAYS;
+  const reqM = reqMonth / 1e6;
+  const gbOut = users * Math.max(0, input.gbOutPerUser ?? 0.015);
+  const table = PRICES[input.provider];
+  const svcs = els.filter((e) => e.t === "svc");
+  const lines = svcs.map((e) => {
+    const row = table[e.svc];
+    const known = !!SVC[e.svc];
+    const name = e.text || (known ? nameOf(e.svc, input.provider) : e.svc);
+    const at = (month, detail) => ({
+      id: e.id,
+      svc: e.svc,
+      name,
+      cat: SVC[e.svc]?.cat ?? "other",
+      month: cents(month),
+      detail
+    });
+    if (!row) return at(0, "no price yet");
+    if (row.kind === "free") return at(0, row.why);
+    if (row.kind === "sized") {
+      const tier = row.tiers[TIER[e.size] ?? 0];
+      const n = (e.o.auto ? input.x10 ? 3 : 2 : 1) * (e.o.az ? 2 : 1) + (e.o.rep ? 1 : 0);
+      const why = [e.o.auto && "autoscaling", e.o.az && "2 zones", e.o.rep && "replica"].filter(Boolean);
+      const store = (row.perGB ?? 0) * gb;
+      return at(
+        tier.month * n + store,
+        `${tier.name}${n > 1 ? ` \xD7 ${n}` : ""}${why.length ? ` (${why.join(", ")})` : ""}${store ? `, ${num2(gb)} GB` : ""}`
+      );
+    }
+    const parts = [
+      [row.base ?? 0, "base"],
+      [(row.perMReq ?? 0) * reqM, `${num2(reqM)}M requests`],
+      [(row.perGB ?? 0) * gb, `${num2(gb)} GB stored`],
+      [(row.perGBOut ?? 0) * gbOut, `${num2(gbOut)} GB out`],
+      [(row.perKUser ?? 0) * users / 1e3, `${num2(users)} users`]
+    ];
+    const used = parts.filter(([m]) => m > 0);
+    return at(
+      used.reduce((s, [m]) => s + m, 0),
+      used.map(([, d]) => d).join(", ") || "no traffic"
+    );
+  });
+  if (svcs.length && gbOut > 0 && !svcs.some((e) => roles(e.svc).includes("cdn")))
+    lines.push({
+      id: "egress",
+      svc: "",
+      name: "Data out to the internet",
+      cat: "edge",
+      month: cents(gbOut * EGRESS[input.provider]),
+      detail: `${num2(gbOut)} GB at $${EGRESS[input.provider]}/GB`
+    });
+  lines.sort((a, b) => b.month - a.month);
+  const byCat = /* @__PURE__ */ new Map();
+  for (const l of lines) byCat.set(l.cat, cents((byCat.get(l.cat) ?? 0) + l.month));
+  return {
+    total: cents(lines.reduce((s, l) => s + l.month, 0)),
+    lines,
+    byCat: [...byCat].filter(([, m]) => m > 0).sort((a, b) => b[1] - a[1]),
+    traffic: { reqMonth, perSecond: reqMonth / (DAYS * 86400), gbOut },
+    top: lines.filter((l) => l.month > 0).slice(0, 3).map((l) => ({
+      id: l.id,
+      tip: tipFor(
+        l,
+        svcs.find((e) => e.id === l.id),
+        svcs
+      )
+    }))
+  };
+}
+function tipFor(l, e, all) {
+  if (l.id === "egress")
+    return "Put a CDN in front: data out costs less per GB and fewer requests reach your servers.";
+  const r = roles(l.svc);
+  const has = (role) => all.some((x) => roles(x.svc).includes(role));
+  if (r.includes("rdb"))
+    return e?.o.rep || has("cache") ? "Reserved instances cut a steady database bill by about 40%." : "Add a cache or read replicas before moving the database up a size.";
+  if (r.includes("auth"))
+    return "Sign-in is priced per monthly user: compare providers, or check how many users really sign in.";
+  if (r.includes("cache")) return "Keep only hot keys with a TTL; a smaller node is often enough.";
+  if (r.includes("fn") || l.svc === "apigw")
+    return "At steady high traffic, containers can cost less than paying per request.";
+  if (r.includes("compute"))
+    return e?.o.auto ? "A savings plan or reserved capacity cuts always-on compute by about 30\u201340%." : "Turn on autoscaling and run a smaller size, so you pay for busy hours only.";
+  if (r.includes("warehouse") || r.includes("search"))
+    return "Start on a smaller size and scale up when queries need it.";
+  if (r.includes("stream")) return "For low traffic, an on-demand stream costs less than running brokers.";
+  if (r.includes("cdn")) return "Cache longer and compress responses to send fewer GB.";
+  return "Check this needs to be this big, or whether a cheaper service does the job.";
+}
+var perUser = (gb) => gb >= 1 ? `${+gb.toPrecision(3)} GB` : `${+(gb * 1e3).toPrecision(3)} MB`;
+function describeCost(els, input) {
+  const r = costOf(els, input);
+  const t = r.traffic;
+  const users = Math.max(0, input.users || 0) * (input.x10 ? 10 : 1);
+  const out2 = [
+    `Estimated cost on ${COST_PROVIDERS[input.provider]}: about ${money(r.total)} a month`,
+    `Traffic: ${users.toLocaleString("en-US")} users a month, ${input.reqPerUserDay ?? 10} requests a day each, ${perUser(input.gbOutPerUser ?? 0.015)} out each \u2192 ${bigNum(t.reqMonth)} requests a month (${bigNum(t.perSecond)} a second), ${dataSize(t.gbOut)} sent`,
+    `Data stored: ${input.storageGb} GB in each storage service`
+  ];
+  if (!r.lines.length) return [...out2, "", "No services on the board yet."].join("\n");
+  out2.push("", "By category", ...r.byCat.map(([c, m]) => `  ${(COST_CATS[c] ?? c).padEnd(22)} ${money(m)}`));
+  out2.push(
+    "",
+    "By service",
+    ...r.lines.map(
+      (l) => `  ${money(l.month).padStart(8)}  ${l.name}${l.svc ? ` (${l.svc})` : ""}: ${l.detail}`
+    )
+  );
+  if (r.top.length)
+    out2.push(
+      "",
+      "Biggest costs and what would cut them",
+      ...r.top.map((x) => `  - ${r.lines.find((l) => l.id === x.id).name}: ${x.tip}`)
+    );
+  out2.push(
+    "",
+    `Estimate only: list prices from ${PRICES_DATE}, one region, on demand, no free tiers, discounts or tax. Sized services use their "size" (small if absent); "az" doubles one, "rep" adds an instance, "auto" counts two.`
+  );
+  return out2.join("\n");
+}
+
 // scripts/excaliarch.ts
 var SITE = (process.env.EXCALIARCH_URL ?? "https://www.excaliarch.com").replace(/\/$/, "");
 var MADE = join(process.env.EXCALIARCH_HOME ?? join(homedir(), ".excaliarch"), "links.json");
 var args = process.argv.slice(2);
 var local = args.includes("--local");
-var [cmd, file, out] = args.filter((a) => a !== "--local");
-if (!["check", "show", "review", "mermaid", "link", "pull"].includes(cmd) || !file) {
+var opts = /* @__PURE__ */ new Map();
+var pos = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--local") continue;
+  if (args[i].startsWith("--")) opts.set(args[i].slice(2), args[++i] ?? "");
+  else pos.push(args[i]);
+}
+var [cmd, file, out] = pos;
+if (!["check", "show", "review", "mermaid", "cost", "link", "pull"].includes(cmd) || !file) {
   console.error(
-    "usage: excaliarch.mjs check|show|review|mermaid|link [--local] <file.excaliarch>\n       excaliarch.mjs pull <link or file> [out.excaliarch]"
+    "usage: excaliarch.mjs check|show|review|mermaid|link [--local] <file.excaliarch>\n       excaliarch.mjs cost <file.excaliarch> [--provider aws|gcp|azure] [--users N] [--requests N] [--out-mb N] [--storage GB]\n       excaliarch.mjs pull <link or file> [out.excaliarch]"
   );
   process.exit(2);
+}
+function numOpt(name, fallback) {
+  if (!opts.has(name)) return fallback;
+  const n = Number(opts.get(name));
+  if (!Number.isFinite(n) || n < 0) {
+    console.error(`--${name} must be a number of 0 or more`);
+    process.exit(2);
+  }
+  return n;
 }
 var result = cmd === "pull" ? await pull(file) : checkDrawingFile(readFileSync(file, "utf8"));
 if (result.errors) {
@@ -1623,6 +1791,22 @@ if (result.errors) {
 if (cmd === "check") console.log(`OK: ${result.els.length} elements`);
 if (cmd === "show") console.log(outlineDrawing(result.els));
 if (cmd === "review") console.log(reviewDrawing(result.els));
+if (cmd === "cost") {
+  const provider = opts.get("provider") ?? "aws";
+  if (provider !== "aws" && provider !== "gcp" && provider !== "azure") {
+    console.error("--provider must be aws, gcp or azure");
+    process.exit(2);
+  }
+  console.log(
+    describeCost(result.els, {
+      provider,
+      users: numOpt("users", 1e5),
+      reqPerUserDay: numOpt("requests", 10),
+      gbOutPerUser: numOpt("out-mb", 15) / 1e3,
+      storageGb: numOpt("storage", 50)
+    })
+  );
+}
 if (cmd === "mermaid")
   console.log(
     [toMermaid(result.els), nodesToMermaid(result.els)].filter(Boolean).join("\n") || 'Nothing to write as Mermaid: it covers sequence diagrams and diagram library shapes (t: "node").'

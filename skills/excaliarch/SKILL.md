@@ -37,9 +37,18 @@ Then explain, in this order, and keep it tied to the actual boxes and settings:
 - **How it works**: walk one main request from the user through the services, then the background work (queues, streams, workers).
 - **Trade-offs**: for each major choice, what it buys and what it costs (a key-value store vs SQL, functions vs containers, caching and its staleness, async hand-offs and eventual consistency). Mention settings that are on or off, especially the trade-off settings.
 - **Bottlenecks and failures**: what breaks or slows first, from `review` and from load you'd expect: hot partitions, a single database for writes, fan-out, connection limits, cold starts, third-party limits. Say what you'd change.
-- **Cost**: a rough monthly range, with your traffic and storage assumptions stated. Name the two or three biggest cost drivers and what would cut them. Prices change and depend on region and discounts, so say it's an estimate and give orders of magnitude, not exact figures.
+- **Cost**: run `cost` (see [Cost estimates](#cost-estimates)) and give the monthly total with your traffic assumptions, the two or three biggest cost drivers and what would cut them. Say it's an estimate.
 
 Give the explanation in the chat. Only add it to the board (as `text` elements beside the design) if the user asks.
+
+## Cost estimates
+
+When the user asks what a design costs, or which provider is cheaper, or after drawing one if cost matters to them:
+
+1. Size the services. Servers, containers, Kubernetes, databases, caches, search, warehouses and Kafka take `"size": "m"` or `"l"` (no `size` means small). Pick what the load needs, and set `o.az`, `o.rep` and `o.auto` only where the design needs them: a second zone doubles a service's price, a replica adds one instance, autoscaling counts two on average. Check the file again after editing.
+2. Work out the traffic from what the user said, and state your assumptions: monthly active users, requests a day per user, data sent to each user a month (an API or web app is a few MB to tens of MB; video streaming is gigabytes, about 1 GB per hour watched in HD), and GB stored.
+3. Run `node "${CLAUDE_SKILL_DIR}/scripts/excaliarch.mjs" cost design.excaliarch --provider aws --users 100000 --requests 10 --out-mb 15 --storage 50` (`--provider` is `aws`, `gcp` or `azure`; `--out-mb` is data out per user a month, in MB). It prints the monthly total, the traffic it priced, a breakdown by category and by service, and the biggest costs with a fix for each. Run it once per provider to compare them.
+4. Tell the user the total and the traffic it assumes, the top two or three costs and what would cut them. Round the numbers and say it's an estimate: list prices, one region, no free tiers, discounts or tax. On excaliarch.com the $ button in the bottom bar shows the same estimate, so they can change the traffic and sizes themselves.
 
 Excaliarch also runs timed system design challenges that are scored. Don't draw or answer those for the user: that would defeat the practice. This skill is for the free board.
 
